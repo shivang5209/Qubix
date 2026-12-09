@@ -20,7 +20,7 @@ STATE_TEXT = {
     sm.DETECTED: "we spotted this problem automatically and are checking it now",
     sm.VERIFICATION_PENDING: "we are confirming the payment status with the payment provider",
     sm.AWAITING_APPROVAL: "we found the problem and a refund is waiting for our support lead's approval",
-    sm.ESCALATED: "a member of our support team is handling it and will contact you within 24 hours",
+    sm.ESCALATED: "your case is queued for human review",
     sm.ACTION_EXECUTED: "a fix has been applied and we are confirming it",
     sm.RESOLVED: "it has been resolved",
     sm.DISMISSED: "our checks show your order is in place",
@@ -45,6 +45,28 @@ def handle_query(tenant_id: str, customer_ref: str, message: str) -> dict:
         ).fetchone()
     incident = row_to_incident(row) if row else None
 
+    # Honour explicit handoff requests, including requests after a closed case.
+    if incident and intent == "human":
+        from .actions import ActionError, escalate
+
+        if incident["state"] in sm.OPEN_STATES:
+            if incident["state"] != sm.ESCALATED:
+                try:
+                    incident = escalate(incident["id"], f"customer:{customer_ref}",
+                                        "Customer requested human support")
+                except ActionError:
+                    # A concurrent action may have closed the case. Open a new
+                    # handoff below rather than claiming escalation succeeded.
+                    incident = None
+            if incident:
+                with connect() as conn:
+                    audit(conn, incident["id"], f"customer:{customer_ref}", "human_requested",
+                          {"message": message})
+                return {"reply": "Your case is queued for human review. No response time is guaranteed in this demo.",
+                        "intent": intent, "case_id": incident["id"], "case_state": incident["state"],
+                        "proactively_detected": incident["type"] != "CUSTOMER_REPORTED", "kb_sources": kb}
+        incident = None
+
     if incident and intent != "general":
         reply = f"Thanks for reaching out. About payment {incident['transaction_ref'] or ''}: {STATE_TEXT[incident['state']]}."
         if incident.get("outcome") and incident["outcome"].get("customer_message"):
@@ -68,7 +90,7 @@ def handle_query(tenant_id: str, customer_ref: str, message: str) -> dict:
             )
             audit(conn, case_id, f"customer:{customer_ref}", "case_opened_from_query", {"message": message})
         answer = kb[0]["text"] if kb else ""
-        return {"reply": f"{answer} I've opened case {case_id} and our team will contact you within 24 hours.".strip(),
+        return {"reply": f"{answer} I've opened case {case_id} and queued it for human review. No response time is guaranteed in this demo.".strip(),
                 "intent": intent, "case_id": case_id, "case_state": sm.ESCALATED,
                 "proactively_detected": False, "kb_sources": kb}
 

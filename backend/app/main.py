@@ -47,7 +47,8 @@ def tenant(x_api_key: str | None = Header(None)) -> str:
 @app.get("/health")
 def health():
     return {"status": "ok", "gateway_reachable": gateway.is_reachable(),
-            "agent_engine": "llm" if config.LLM_API_KEY else "rules"}
+            "configured_agent_engine": "llm" if config.LLM_API_KEY else "rules",
+            "analysis_status": "See each incident for its actual engine and fallback status."}
 
 
 @app.get("/")
@@ -149,3 +150,19 @@ def demo_reset(_t: str = Depends(tenant)):
     reset_db()
     gateway.reset()
     return {"status": "reset"}
+
+
+# Branded prototype can also run on the backend origin without a Node server.
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+
+@app.get("/prototype/")
+def prototype():
+    return FileResponse(FRONTEND / "index.html")
+
+
+@app.get("/prototype/{asset}")
+def prototype_asset(asset: str):
+    if asset not in {"app.js", "styles.css"}:
+        raise HTTPException(404, "asset not found")
+    return FileResponse(FRONTEND / asset)
