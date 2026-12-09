@@ -139,3 +139,54 @@ def test_customer_query_without_signal_opens_case(c):
     r = c.post("/support/query", json={"customer_ref": "cust_new",
                                        "message": "I was charged but never got my order"}, headers=H).json()
     assert r["case_state"] == "escalated" and r["proactively_detected"] is False
+
+
+@pytest.mark.parametrize("changes", [
+    {"occurred_at": "not-a-date"},
+    {"occurred_at": "2026-12-09T13:00:00"},
+    {"transaction_ref": None},
+    {"transaction_ref": " "},
+    {"amount": None},
+    {"event_id": " "},
+    {"event_type": "order.created", "order_ref": None},
+])
+def test_malformed_events_rejected_before_storage(c, changes):
+    from backend.app.db import connect
+
+    event = {"event_id": "evt_invalid", "event_type": "payment.succeeded",
+             "occurred_at": "2026-12-09T13:00:00Z", "tenant_id": "demo_shop",
+             "transaction_ref": "txn_invalid", "order_ref": "order_invalid", "amount": 100}
+    event.update(changes)
+    assert c.post("/events", json=event, headers=H).status_code == 422
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 0
+    assert detect(c)["opened"] == []
+
+
+def test_unsupported_action_never_runs_refund(c):
+    import json
+    from backend.app.db import connect
+
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    with connect() as conn:
+        conn.execute("UPDATE incidents SET policy_decision=? WHERE id=?",
+                     (json.dumps({"decision": "require_approval", "action": "mock_recreate_order"}), inc["id"]))
+    response = c.post(f"/incidents/{inc['id']}/approve", json={"actor": "lead"}, headers=H)
+    assert response.status_code == 409
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM actions").fetchone()[0] == 0
+
+
+def test_duplicate_refund_message_matches_incident(c):
+    c.post("/demo/scenarios/duplicate_payment", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    response = c.post(f"/incidents/{inc['id']}/approve", json={"actor": "lead"}, headers=H)
+    assert response.status_code == 200
+    result = response.json()
+    assert result["state"] == "resolved"
+    message = result["outcome"]["customer_message"]
+    assert "duplicate charge" in message
+    assert "No real money has moved" in message

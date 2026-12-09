@@ -48,8 +48,12 @@ def escalate(inc_id: str, actor: str, note: str | None) -> dict:
 
 def execute_action(inc_id: str, actor: str) -> dict:
     incident = get_incident(inc_id)
+    if not incident:
+        raise ActionError("incident not found", 404)
+    if incident["state"] not in (sm.DETECTED, sm.AWAITING_APPROVAL):
+        raise ActionError(f"incident is '{incident['state']}', not executable")
     action_type = (incident.get("policy_decision") or {}).get("action")
-    if action_type not in ("mock_refund", "mock_recreate_order"):
+    if action_type != "mock_refund":
         raise ActionError(f"no executable action on this incident ({action_type})")
 
     # 2. Re-verify current state immediately before acting.
@@ -95,14 +99,18 @@ def execute_action(inc_id: str, actor: str) -> dict:
     # 5. Verify the outcome by reading it back.
     settled = gateway.get_refund_status(refund["refund_id"]) == "settled"
     notify = TENANTS[incident["tenant_id"]]["notify_customer"]
+    reason = ("a duplicate charge" if incident["type"] == "DUPLICATE_PAYMENT"
+              else "a payment without a created order")
     outcome = {
         "result": "refund_settled" if settled else "refund_pending",
         "refund_id": refund["refund_id"],
         "amount": incident["amount"],
         "mocked": True,
         "customer_message": (
-            f"We noticed your payment {incident['transaction_ref']} went through but your order was not created. "
-            f"We have refunded {incident['amount']} (ref {refund['refund_id']}). It should reach you in 5-7 working days."
+            f"In this demo, we detected {reason} for payment {incident['transaction_ref']}. "
+            + (f"The mock refund of {incident['amount']} is settled (ref {refund['refund_id']})."
+               if settled else f"The mock refund is pending (ref {refund['refund_id']}).")
+            + " No real money has moved."
         ) if notify else None,
     }
     if settled:

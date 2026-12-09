@@ -26,7 +26,7 @@ TENANTS: dict[str, dict] = {
         # Demo default is short; a real shop might use 2-10 minutes.
         "grace_period_seconds": int(os.environ.get("SA02_GRACE_SECONDS", "15")),
         # Actions this company allows the platform to perform (all MOCKED in the MVP).
-        "allowed_actions": ["mock_refund", "mock_recreate_order"],
+        "allowed_actions": ["mock_refund"],
         # Actions that always need a human click before they run.
         "approval_required_for": ["mock_refund"],
         # Above this amount, never act: escalate to a human team.
