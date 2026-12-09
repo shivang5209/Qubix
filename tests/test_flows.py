@@ -1,0 +1,141 @@
+"""End-to-end tests for the scripted demo scenarios (docs/TEST_PLAN.md)."""
+import os
+import tempfile
+
+os.environ["SA02_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["SA02_DETECTION_INTERVAL"] = "0"   # no background loop in tests
+os.environ.pop("ANTHROPIC_API_KEY", None)      # deterministic rules engine
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app import gateway
+from backend.app.main import app
+
+H = {"X-API-Key": "demo-key-123"}
+
+
+@pytest.fixture()
+def c():
+    with TestClient(app) as client:
+        client.post("/demo/reset", headers=H)
+        yield client
+        gateway.reset()
+
+
+def detect(c, ff=60):
+    return c.post(f"/detection/run?fast_forward_seconds={ff}", headers=H).json()
+
+
+def incidents(c):
+    return c.get("/incidents", headers=H).json()
+
+
+def test_auth_required(c):
+    assert c.get("/incidents").status_code == 401
+    assert c.get("/incidents", headers={"X-API-Key": "wrong"}).status_code == 401
+
+
+def test_extra_sensitive_fields_rejected(c):
+    evt = {"event_id": "e1", "event_type": "payment.succeeded", "occurred_at": "2026-12-09T13:00:00Z",
+           "tenant_id": "demo_shop", "card_number": "4111111111111111"}
+    assert c.post("/events", json=evt, headers=H).status_code == 422
+
+
+def test_happy_path_no_incident(c):
+    c.post("/demo/scenarios/happy_path", headers=H)
+    detect(c)
+    assert incidents(c) == []
+
+
+def test_grace_period_respected(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    assert detect(c, ff=0)["opened"] == []          # still inside grace period
+    assert len(detect(c, ff=60)["opened"]) == 1
+
+
+def test_silent_failure_approve_refund_resolves(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    assert inc["type"] == "ORDER_NOT_CREATED_AFTER_PAYMENT"
+    assert inc["state"] == "awaiting_approval"
+    assert inc["analysis"]["recommended_action"] == "mock_refund"
+    assert inc["evidence"]["provider_verified_status"] == "succeeded"
+
+    r = c.post(f"/incidents/{inc['id']}/approve", json={"actor": "lead"}, headers=H).json()
+    assert r["state"] == "resolved"
+    assert r["outcome"]["mocked"] is True and r["outcome"]["result"] == "refund_settled"
+
+    # Approving again must not refund twice.
+    again = c.post(f"/incidents/{inc['id']}/approve", json={"actor": "lead"}, headers=H)
+    assert again.status_code == 409
+
+
+def test_retry_success_no_false_incident(c):
+    c.post("/demo/scenarios/retry_success", headers=H)
+    detect(c)
+    assert incidents(c) == []
+
+
+def test_duplicate_webhook_ignored(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    replay = c.post("/demo/scenarios/replay_last", headers=H).json()
+    assert all(r["status"] == "duplicate_ignored" for r in replay["results"])
+    detect(c)
+    detect(c)
+    assert len(incidents(c)) == 1
+
+
+def test_duplicate_payment_detected(c):
+    c.post("/demo/scenarios/duplicate_payment", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    assert inc["type"] == "DUPLICATE_PAYMENT"
+    assert inc["transaction_ref"].startswith("txn_dupB")   # the second charge, not the fulfilled one
+
+
+def test_high_value_escalates(c):
+    c.post("/demo/scenarios/high_value_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    assert inc["state"] == "escalated"
+    assert any("escalation limit" in r for r in inc["policy_decision"]["reasons"])
+
+
+def test_gateway_down_parks_then_recovers(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    c.post("/demo/gateway?reachable=false", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    assert inc["state"] == "verification_pending"
+    c.post("/demo/gateway?reachable=true", headers=H)
+    detect(c)
+    assert incidents(c)[0]["state"] == "awaiting_approval"
+
+
+def test_order_appears_before_approval_dismisses(c):
+    res = c.post("/demo/scenarios/silent_failure", headers=H).json()
+    txn = res["results"][0]["transaction_ref"]
+    detect(c)
+    [inc] = incidents(c)
+    late_order = {"event_id": "evt_late", "event_type": "order.created", "occurred_at": "2026-12-09T13:05:00Z",
+                  "tenant_id": "demo_shop", "transaction_ref": txn, "order_ref": inc["order_ref"]}
+    c.post("/events", json=late_order, headers=H)
+    r = c.post(f"/incidents/{inc['id']}/approve", json={"actor": "lead"}, headers=H).json()
+    assert r["state"] == "dismissed"
+
+
+def test_customer_query_finds_proactive_case(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    r = c.post("/support/query", json={"customer_ref": "cust_demo_789",
+                                       "message": "My money was deducted, where is my order?"}, headers=H).json()
+    assert r["case_id"] and r["proactively_detected"] is True
+    assert "approval" in r["reply"]
+
+
+def test_customer_query_without_signal_opens_case(c):
+    r = c.post("/support/query", json={"customer_ref": "cust_new",
+                                       "message": "I was charged but never got my order"}, headers=H).json()
+    assert r["case_state"] == "escalated" and r["proactively_detected"] is False
