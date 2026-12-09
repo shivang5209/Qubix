@@ -1,21 +1,11 @@
-"""Policy-gated, idempotent, verify-before-acting execution of MOCK actions.
-
-Sequence for every action:
-1. state guard     - incident must be awaiting_approval (or detected, for auto actions)
-2. re-verify       - re-read order + provider state NOW; the world may have changed
-3. idempotency     - one action per (incident, action_type), enforced by a DB primary key
-4. execute (mock)  - mock gateway call, nothing real
-5. verify outcome  - read refund status back from the provider, not just the call's response
-6. audit + notify  - every step recorded; customer message prepared
-"""
+﻿"""Policy-gated mock recovery, serialized with merchant order writes."""
 import json
-import sqlite3
 
 from . import gateway
 from . import state_machine as sm
 from .config import TENANTS
-from .db import audit, connect, now_iso
-from .detection import get_incident, set_state
+from .db import audit, connect, now_iso, row_to_incident
+from .detection import get_incident, set_state, transition
 
 
 class ActionError(Exception):
@@ -24,15 +14,14 @@ class ActionError(Exception):
         self.status_code = status_code
 
 
-def approve(inc_id: str, actor: str) -> dict:
-    incident = get_incident(inc_id)
-    if not incident:
-        raise ActionError("incident not found", 404)
-    if incident["state"] != sm.AWAITING_APPROVAL:
-        raise ActionError(f"incident is '{incident['state']}', not awaiting approval")
-    with connect() as conn:
-        audit(conn, inc_id, actor, "approval_granted", {"action": incident["policy_decision"]["action"]})
-    return execute_action(inc_id, actor)
+def proposal_version(conn, inc_id: str) -> int | None:
+    return conn.execute(
+        "SELECT MAX(id) FROM audit_log WHERE incident_id=? AND step='policy_decision'", (inc_id,),
+    ).fetchone()[0]
+
+
+def approve(inc_id: str, actor: str, version: int | None = None) -> dict:
+    return _execute(inc_id, actor, approval=True, version=version)
 
 
 def escalate(inc_id: str, actor: str, note: str | None) -> dict:
@@ -42,80 +31,85 @@ def escalate(inc_id: str, actor: str, note: str | None) -> dict:
     try:
         set_state(inc_id, sm.ESCALATED, actor, {"note": note or "escalated manually"})
     except sm.InvalidTransition as exc:
-        raise ActionError(str(exc))
+        raise ActionError(str(exc)) from exc
     return get_incident(inc_id)
 
 
 def execute_action(inc_id: str, actor: str) -> dict:
-    incident = get_incident(inc_id)
-    if not incident:
-        raise ActionError("incident not found", 404)
-    if incident["state"] not in (sm.DETECTED, sm.AWAITING_APPROVAL):
-        raise ActionError(f"incident is '{incident['state']}', not executable")
-    action_type = (incident.get("policy_decision") or {}).get("action")
-    if action_type != "mock_refund":
-        raise ActionError(f"no executable action on this incident ({action_type})")
+    return _execute(inc_id, actor, approval=False)
 
-    # 2. Re-verify current state immediately before acting.
+
+def _execute(inc_id: str, actor: str, *, approval: bool, version: int | None = None) -> dict:
+    unavailable = False
     with connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM incidents WHERE id=?", (inc_id,)).fetchone()
+        if not row:
+            raise ActionError("incident not found", 404)
+        incident = row_to_incident(row)
+        required_state = sm.AWAITING_APPROVAL if approval else sm.DETECTED
+        if incident["state"] != required_state:
+            raise ActionError(f"incident is '{incident['state']}', not '{required_state}'")
+        if version is not None and version != proposal_version(conn, inc_id):
+            raise ActionError("the proposal changed; reload the incident")
+        decision = incident["policy_decision"] or {}
+        action = decision.get("action")
+        if action != "mock_refund":
+            raise ActionError(f"no executable action on this incident ({action})")
+        policy = TENANTS[incident["tenant_id"]]
+        if action not in policy["allowed_actions"] or (action in policy["approval_required_for"] and not approval):
+            raise ActionError("current tenant policy blocks the action")
+        key = f"{inc_id}:{action}"
+        if conn.execute("SELECT 1 FROM actions WHERE idempotency_key=?", (key,)).fetchone():
+            raise ActionError("action has already been claimed")
+        if approval:
+            audit(conn, inc_id, actor, "approval_granted", {"action": action})
         order = conn.execute(
             "SELECT 1 FROM orders WHERE tenant_id=? AND (transaction_ref=? OR order_ref=?)",
             (incident["tenant_id"], incident["transaction_ref"], incident["order_ref"]),
         ).fetchone()
-    if incident["type"] == "ORDER_NOT_CREATED_AFTER_PAYMENT" and order:
-        set_state(inc_id, sm.DISMISSED, actor, {"reason": "order appeared before action (race); no refund"},
-                  outcome={"result": "no_action_needed", "reason": "order now exists"})
-        return get_incident(inc_id)
-    try:
-        status = gateway.get_payment_status(incident["tenant_id"], incident["transaction_ref"])
-    except gateway.GatewayUnavailable:
-        set_state(inc_id, sm.VERIFICATION_PENDING, actor, {"reason": "provider unreachable at execution time"})
+        if incident["type"] == "ORDER_NOT_CREATED_AFTER_PAYMENT" and order:
+            transition(conn, inc_id, sm.DISMISSED, actor, {"reason": "order appeared before action"},
+                       {"result": "no_action_needed", "reason": "order now exists"})
+        else:
+            try:
+                status = gateway.get_payment_status(incident["tenant_id"], incident["transaction_ref"])
+                if status != "succeeded":
+                    transition(conn, inc_id, sm.DISMISSED, actor, {"reason": f"provider now reports '{status}'"},
+                               {"result": "no_action_needed"})
+                else:
+                    _refund(conn, incident, actor, key, policy["notify_customer"])
+            except gateway.GatewayUnavailable:
+                transition(conn, inc_id, sm.VERIFICATION_PENDING, actor, {"reason": "provider unreachable"})
+                unavailable = True
+    if unavailable:
         raise ActionError("payment provider unreachable; incident parked as verification_pending", 503)
-    if status != "succeeded":
-        set_state(inc_id, sm.DISMISSED, actor, {"reason": f"provider now reports '{status}'"},
-                  outcome={"result": "no_action_needed"})
-        return get_incident(inc_id)
+    return get_incident(inc_id)
 
-    # 3. Idempotency: claim the action slot; a second attempt finds it taken.
-    key = f"{inc_id}:{action_type}"
-    try:
-        with connect() as conn:
-            conn.execute("INSERT INTO actions (idempotency_key, incident_id, action_type, status, created_at)"
-                         " VALUES (?,?,?,?,?)", (key, inc_id, action_type, "started", now_iso()))
-    except sqlite3.IntegrityError:
-        with connect() as conn:
-            audit(conn, inc_id, actor, "duplicate_action_blocked", {"idempotency_key": key})
-        return get_incident(inc_id)
 
-    # 4. Execute (MOCK).
+def _refund(conn, incident: dict, actor: str, key: str, notify: bool) -> None:
+    inc_id = incident["id"]
     refund = gateway.mock_refund(incident["transaction_ref"], incident["amount"], idempotency_key=key)
-    with connect() as conn:
-        conn.execute("UPDATE actions SET status='executed', result=? WHERE idempotency_key=?", (json.dumps(refund), key))
-        conn.execute("UPDATE payments SET refund_status='mock_refunded' WHERE tenant_id=? AND transaction_ref=?",
-                     (incident["tenant_id"], incident["transaction_ref"]))
-        audit(conn, inc_id, actor, "action_executed", {"action": action_type, "result": refund, "mocked": True})
-    set_state(inc_id, sm.ACTION_EXECUTED, actor, {"action": action_type})
-
-    # 5. Verify the outcome by reading it back.
+    conn.execute(
+        "INSERT INTO actions (idempotency_key, incident_id, action_type, status, result, created_at)"
+        " VALUES (?,?,'mock_refund','executed',?,?)", (key, inc_id, json.dumps(refund), now_iso()),
+    )
+    audit(conn, inc_id, actor, "action_executed", {"action": "mock_refund", "result": refund, "mocked": True})
+    transition(conn, inc_id, sm.ACTION_EXECUTED, actor, {"action": "mock_refund"})
     settled = gateway.get_refund_status(refund["refund_id"]) == "settled"
-    notify = TENANTS[incident["tenant_id"]]["notify_customer"]
     reason = ("a duplicate charge" if incident["type"] == "DUPLICATE_PAYMENT"
               else "a payment without a created order")
+    result = "settled" if settled else "pending"
     outcome = {
-        "result": "refund_settled" if settled else "refund_pending",
-        "refund_id": refund["refund_id"],
-        "amount": incident["amount"],
-        "mocked": True,
+        "result": f"refund_{result}", "refund_id": refund["refund_id"], "amount": incident["amount"], "mocked": True,
         "customer_message": (
             f"In this demo, we detected {reason} for payment {incident['transaction_ref']}. "
-            + (f"The mock refund of {incident['amount']} is settled (ref {refund['refund_id']})."
-               if settled else f"The mock refund is pending (ref {refund['refund_id']}).")
-            + " No real money has moved."
+            f"The mock refund is {result} (ref {refund['refund_id']}). No real money has moved."
         ) if notify else None,
     }
     if settled:
-        set_state(inc_id, sm.RESOLVED, "verifier", {"refund_id": refund["refund_id"]}, outcome=outcome)
+        conn.execute("UPDATE payments SET refund_status='mock_refunded' WHERE tenant_id=? AND transaction_ref=?",
+                     (incident["tenant_id"], incident["transaction_ref"]))
+        transition(conn, inc_id, sm.RESOLVED, "verifier", {"refund_id": refund["refund_id"]}, outcome)
     else:
-        with connect() as conn:
-            conn.execute("UPDATE incidents SET outcome=? WHERE id=?", (json.dumps(outcome), inc_id))
-    return get_incident(inc_id)
+        conn.execute("UPDATE incidents SET outcome=? WHERE id=?", (json.dumps(outcome), inc_id))

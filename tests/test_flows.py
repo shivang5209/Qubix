@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import gateway
+from backend.app import config
 from backend.app.main import app
 
 H = {"X-API-Key": "demo-key-123"}
@@ -29,6 +30,52 @@ def detect(c, ff=60):
 
 def incidents(c):
     return c.get("/incidents", headers=H).json()
+
+
+def test_storefront_checkout_support_and_review(c, monkeypatch):
+    assert c.get("/storefront/product").status_code == 404
+    monkeypatch.setattr(config, "STOREFRONT_DEMO_ENABLED", True)
+    monkeypatch.setattr(config, "STOREFRONT_ADMIN_KEY", "test-admin")
+    sku = {"sku": "demo-headphones"}
+    normal = c.post("/storefront/checkouts", json=sku).json()
+    scenario = {"scenario": "order_write_skipped"}
+    assert c.put("/storefront/scenario", json=scenario, headers=H).status_code == 403
+    admin = {"X-Demo-Admin-Key": "test-admin"}
+    assert c.put("/storefront/scenario", json=scenario, headers=admin).status_code == 200
+    assert c.post("/storefront/checkouts", json={**sku, "amount_paise": 1}).status_code == 422
+    skipped = c.post("/storefront/checkouts", json=sku).json()
+    normal_auth = {"Authorization": f"Bearer {normal['checkout_token']}"}
+    skipped_auth = {"Authorization": f"Bearer {skipped['checkout_token']}"}
+    normal_url = f"/storefront/checkouts/{normal['checkout_id']}"
+    skipped_url = f"/storefront/checkouts/{skipped['checkout_id']}"
+    assert c.get(normal_url, headers=normal_auth).json()["order_status"] == "confirmed"
+    assert c.get(skipped_url, headers=skipped_auth).json()["order_status"] == "pending"
+    assert c.get(skipped_url, headers=normal_auth).status_code == 404
+    assert c.post(f"{skipped_url}/support", headers=normal_auth, json={"message": "Where is my order?"}).status_code == 404
+    assert c.get("/workspace").status_code == 401
+    detect(c)
+    queue = c.get("/incidents", headers=H, params={"q": skipped["checkout_id"]}).json()
+    assert len(queue) == len(incidents(c)) == 1
+    detail_url = f"/incidents/{queue[0]['id']}"
+    detail = c.get(detail_url, headers=H).json()
+    assert "approve" in detail["allowed_operations"]
+    metrics = c.get("/workspace", headers=H).json()["metrics"]
+    assert metrics["open"] == metrics["needs_review"] == 1
+    assert c.post(f"{detail_url}/approve", json={"proposal_version": detail["proposal_version"] + 1},
+                  headers=H).status_code == 409
+    approval = {"proposal_version": detail["proposal_version"]}
+    assert c.post(f"{detail_url}/approve", json=approval, headers=H).json()["state"] == "resolved"
+    assert c.post(f"{detail_url}/approve", json=approval, headers=H).status_code == 409
+    assert len(c.get(detail_url, headers=H).json()["action_history"]) == 1
+    reply = c.post(f"{skipped_url}/support", headers=skipped_auth, json={"message": "What happened to my payment?"}).json()
+    assert reply["case_state"] == "resolved"
+    assert reply["reply"] == "A mock refund was recorded. No money moved."
+
+
+def test_production_rejects_legacy_fault_controls(c, monkeypatch):
+    monkeypatch.setattr(config, "APP_ENV", "production")
+    assert c.post("/demo/scenarios/silent_failure", headers=H).status_code == 404
+    assert c.post("/detection/run", headers=H).status_code == 404
 
 
 def test_auth_required(c):

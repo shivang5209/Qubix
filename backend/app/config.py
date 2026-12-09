@@ -17,6 +17,13 @@ DETECTION_INTERVAL_SECONDS = float(os.environ.get("SA02_DETECTION_INTERVAL", "5"
 LLM_API_KEY = os.environ.get("ANTHROPIC_API_KEY")
 LLM_MODEL = os.environ.get("SA02_LLM_MODEL", "claude-haiku-5-5")
 
+APP_ENV = os.environ.get("APP_ENV", "development")
+STOREFRONT_DEMO_ENABLED = (
+    APP_ENV in {"development", "test", "demo"}
+    and os.environ.get("SA02_STOREFRONT_DEMO_ENABLED") == "true"
+)
+STOREFRONT_ADMIN_KEY = os.environ.get("SA02_STOREFRONT_ADMIN_KEY")
+
 TENANTS: dict[str, dict] = {
     "demo_shop": {
         "name": "Demo Shop",

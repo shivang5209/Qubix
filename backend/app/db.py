@@ -7,6 +7,10 @@ from datetime import datetime, timezone
 from . import config
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS demo_settings (
+    name TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
     event_id TEXT PRIMARY KEY,              -- idempotency: replayed webhooks are ignored
     tenant_id TEXT NOT NULL,
@@ -105,7 +109,7 @@ def init_db() -> None:
 
 def reset_db() -> None:
     with connect() as conn:
-        for table in ("events", "payments", "orders", "incidents", "actions", "audit_log"):
+        for table in ("events", "payments", "orders", "incidents", "actions", "audit_log", "demo_settings"):
             conn.execute(f"DELETE FROM {table}")
 
 
