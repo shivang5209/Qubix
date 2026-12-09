@@ -150,3 +150,19 @@ def demo_reset(_t: str = Depends(tenant)):
     reset_db()
     gateway.reset()
     return {"status": "reset"}
+
+
+# Branded prototype can also run on the backend origin without a Node server.
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+
+@app.get("/prototype/")
+def prototype():
+    return FileResponse(FRONTEND / "index.html")
+
+
+@app.get("/prototype/{asset}")
+def prototype_asset(asset: str):
+    if asset not in {"app.js", "styles.css"}:
+        raise HTTPException(404, "asset not found")
+    return FileResponse(FRONTEND / asset)

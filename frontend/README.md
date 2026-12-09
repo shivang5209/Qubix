@@ -1,24 +1,58 @@
-# Qubix frontend
+# Qubix Prototype 1
 
-This folder contains the current Qubix landing page UI. The page includes interactive platform tabs, mobile navigation, and a scripted chat preview. It has no npm dependencies; the included Node server serves the static files.
+The original Qubix design now connects to the FastAPI MVP.
 
-## Install and start
+## Start on Windows
 
-Requires Node.js and npm.
+Terminal 1, from the repository root:
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+```
 
-```sh
+Terminal 2:
+```powershell
 cd frontend
 npm ci
 npm start
 ```
 
-Open `http://127.0.0.1:3000`. Set `PORT` to change the port. No build step is needed.
+Open http://127.0.0.1:3000. Alternatively, FastAPI alone serves this UI at
+http://127.0.0.1:8000/prototype/ (keep the trailing slash).
+The original incident console remains at http://127.0.0.1:8000/.
 
-## Integration status
+The Node server proxies /api/* to http://127.0.0.1:8000, so there is no browser CORS setup.
+Override BACKEND_URL and PORT in the Node process environment if necessary.
+The backend-only prototype uses same-origin API routes directly.
+The default demo key is demo-key-123; a custom demo key can be passed as ?key=...
+This is a local mock demonstration, not production authentication.
 
-- The chat preview in `app.js` uses the `chatReplies` **mock data** map. Its buttons do not call the backend.
-- The platform, workflow, and insights panels are presentation content. They do not display live data.
-- Navigation links stay on this landing page. There are no account, dashboard, workflow editor, analytics, or human support screens in this frontend yet.
-- `firebase-config.js` contains blank placeholder values. Firebase initialization stays disabled until a project configuration is provided. The optional browser module loads Firebase from Google's CDN only after those values are filled. No environment variables are required for the current UI.
+## Working features
 
-The repository's backend and API contract are separate from this landing page. Replace the mock chat handler with backend calls when integrating them.
+- Conversations: customer reference, free text, quick order/refund/human requests, real backend replies, case IDs and states.
+- Incidents: mock scenarios, grace-period fast-forward, provider outage/recovery, incident evidence, actual analysis engine/fallback, policy sources, approval, escalation and audit.
+- Overview: counts derived from the current backend incident list.
+- Reset clears incidents and chat; request failures appear in a visible status region.
+
+All payment/provider/refund actions are mocked. No real money moves. Rules are the default analysis engine; configuring an LLM does not guarantee it was used.
+Firebase is not needed or loaded. Account authentication, a workflow editor, external notifications and production analytics are outside this prototype.
+
+## Demo
+
+1. Incidents tab: select missing-order scenario, Simulate event, then Fast-forward & detect.
+2. Open the incident. Review evidence/policy and approve a mock refund.
+3. Conversations tab: use the default customer reference and Track an order. The reply should reference the resolved case.
+4. Reset. Create another missing-order incident. Request human support in chat and see the case escalate.
+5. Overview tab: inspect the counts. Reset clears them.
+6. Optional: high-value failure escalates; provider outage parks verification until restoration and another detection run.
+
+## Checks
+
+From repository root:
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+node --test tests/frontend.test.cjs tests/prototype.test.cjs
+```
+
+CI also installs Playwright/Chromium and runs tests/prototype.browser.cjs against both real servers.
+Browser test screenshots are uploaded as a workflow artifact.
