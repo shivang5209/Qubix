@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#090a19" />
+  <meta name="description" content="Qubix brings your conversations, tools, and workflows together with smart automation." />
+  <title>Qubix — Smart automation, made simple</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script src="./app.js" defer></script>
+  <script type="module" src="./firebase.js"></script>
+</head>
+<body>
+  <div class="site-shell">
+    <header class="site-header" id="top">
+      <a class="logo" href="#top" aria-label="Qubix home"><span class="logo-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>qubix<span class="logo-dot">.</span></a>
+      <button class="menu-toggle" type="button" aria-label="Open navigation" aria-controls="primary-nav" aria-expanded="false"><span></span><span></span><span></span></button>
+      <nav id="primary-nav" class="primary-nav" aria-label="Primary navigation"><a href="#solutions">Solutions</a><a href="#platform">Platform</a><a href="#how-it-works">How it works</a><a href="#about">About</a></nav>
+      <a class="nav-cta" href="#contact">Get started <span aria-hidden="true">↗</span></a>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-halo hero-halo-purple" aria-hidden="true"></div><div class="hero-halo hero-halo-teal" aria-hidden="true"></div>
+        <div class="hero-inner">
+          <span class="eyebrow"><span aria-hidden="true">✳</span> SMART AUTOMATION FOR MODERN TEAMS</span>
+          <h1 id="hero-title">Make work flow.<br><span>Make room for more.</span></h1>
+          <p>Bring your conversations, tools, and workflows together. Qubix helps your team move faster with intelligent automation that feels effortless.</p>
+          <div class="hero-actions"><a class="button button-primary" href="#contact">Get started <span aria-hidden="true">↗</span></a><a class="button button-outline" href="#platform"><span class="play" aria-hidden="true">▶</span> Explore the platform</a></div>
+          <div class="hero-caption"><span></span> AUTOMATE THE BUSYWORK. FOCUS ON WHAT MATTERS.</div>
+        </div>
+        <a class="scroll-cue" href="#platform"><span></span> SCROLL TO EXPLORE</a>
+      </section>
+
+      <section class="showcase section-wrap" id="platform" aria-label="Qubix platform">
+        <div class="showcase-frame">
+          <div class="showcase-tabs" role="tablist" aria-label="Platform features">
+            <button class="showcase-tab active" id="tab-conversations" role="tab" type="button" aria-selected="true" aria-controls="panel-conversations" data-tab="conversations">01 <span>Conversations</span></button>
+            <button class="showcase-tab" id="tab-workflows" role="tab" type="button" aria-selected="false" aria-controls="panel-workflows" tabindex="-1" data-tab="workflows">02 <span>Workflows</span></button>
+            <button class="showcase-tab" id="tab-insights" role="tab" type="button" aria-selected="false" aria-controls="panel-insights" tabindex="-1" data-tab="insights">03 <span>Insights</span></button>
+          </div>
+
+          <div class="showcase-panel active" id="panel-conversations" role="tabpanel" aria-labelledby="tab-conversations">
+            <div class="showcase-copy"><span class="kicker"><i></i> AI FOR CONVERSATIONS</span><h2>Always on.<br><em>Always helpful.</em></h2><p>Give every customer a thoughtful answer, even when your team is offline. Qubix handles repetitive questions and knows when a human should step in.</p><div class="mini-features"><div><b>✦</b><strong>Instant answers</strong><small>Help in the moment</small></div><div><b>◎</b><strong>Personal touch</strong><small>Context in every reply</small></div><div><b>↗</b><strong>Easy handoff</strong><small>Humans stay in control</small></div></div><a class="text-link" href="#solutions">Discover solutions <span aria-hidden="true">↗</span></a></div>
+            <div class="demo-area"><div class="float-label label-top"><span>✦</span> AI assistant active</div><div class="chat-card"><div class="chat-header"><span class="chat-avatar">✳</span><div><strong>Qubix Assistant</strong><small><i></i> Online now</small></div><span class="dots">···</span></div><div class="chat-body" aria-live="polite"><div class="bubble bot">Hey there! 👋 What can I help you with today?</div><div class="chat-options"><button data-chat="orders">Track an order <span>↗</span></button><button data-chat="support">Talk to support <span>↗</span></button><button data-chat="solutions">Explore solutions <span>↗</span></button></div></div><div class="chat-placeholder">Type your message... <span>➤</span></div></div><div class="float-label label-bottom"><span>✓</span> Resolved in seconds</div></div>
+          </div>
+
+          <div class="showcase-panel" id="panel-workflows" role="tabpanel" aria-labelledby="tab-workflows" hidden>
+            <div class="showcase-copy"><span class="kicker"><i></i> AI FOR WORKFLOWS</span><h2>Less busywork.<br><em>More momentum.</em></h2><p>Turn the steps your team repeats every day into connected workflows. Route requests, update tools, and keep work moving automatically.</p><div class="mini-features"><div><b>⌘</b><strong>Connect tools</strong><small>Everything in sync</small></div><div><b>↝</b><strong>Route work</strong><small>Right place, right time</small></div><div><b>✓</b><strong>Stay informed</strong><small>Clear status for all</small></div></div><a class="text-link" href="#how-it-works">See how it works <span aria-hidden="true">↗</span></a></div>
+            <div class="workflow-card"><div class="workflow-title"><span>✳</span> Customer request flow <small>● LIVE</small></div><div class="flow-step"><span class="flow-icon purple">↙</span><div><strong>Request received</strong><small>From chat, email, or form</small></div><b>✓</b></div><i class="flow-line"></i><div class="flow-step"><span class="flow-icon blue">✦</span><div><strong>Qubix understands</strong><small>Intent identified automatically</small></div><b>✓</b></div><i class="flow-line"></i><div class="flow-step"><span class="flow-icon teal">↗</span><div><strong>Right team notified</strong><small>Context included, ready to act</small></div><b>✓</b></div></div>
+          </div>
+
+          <div class="showcase-panel" id="panel-insights" role="tabpanel" aria-labelledby="tab-insights" hidden>
+            <div class="showcase-copy"><span class="kicker"><i></i> AI FOR CLARITY</span><h2>See the picture.<br><em>Act with confidence.</em></h2><p>Understand what customers ask, where work slows down, and which automations help most. Simple insights turn every interaction into a chance to improve.</p><div class="mini-features"><div><b>◫</b><strong>One view</strong><small>All your activity</small></div><div><b>⌁</b><strong>Spot patterns</strong><small>Know what matters</small></div><div><b>↗</b><strong>Keep improving</strong><small>Make the next move</small></div></div><a class="text-link" href="#contact">Let's connect <span aria-hidden="true">↗</span></a></div>
+            <div class="insights-card"><div class="insights-heading"><div><small>DEMO OVERVIEW</small><strong>Good morning, team ✦</strong></div><span>Last 30 days⌄</span></div><div class="metric-row"><div><small>Conversations</small><strong>2.4k</strong><span>↗ +18.2%</span></div><div><small>Automated tasks</small><strong>1.8k</strong><span>↗ +24.6%</span></div></div><div class="chart"><div><strong>Activity over time</strong><small>● Conversations</small></div><div class="bars" aria-hidden="true"><i style="height:40%"></i><i style="height:57%"></i><i style="height:48%"></i><i style="height:68%"></i><i style="height:61%"></i><i style="height:82%"></i><i style="height:73%"></i><i style="height:96%"></i><i style="height:86%"></i><i style="height:100%"></i></div><div class="chart-labels"><span>MON</span><span>TUE</span><span>WED</span><span>THU</span><span>FRI</span></div></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="solutions section-wrap" id="solutions" aria-labelledby="solutions-title"><div class="section-heading"><div><span class="kicker"><i></i> WHAT QUBIX CAN DO</span><h2 id="solutions-title">Built to make<br><em>everything click.</em></h2></div><p>One intelligent platform for the moments that matter, from the first customer question to the last task on your list.</p></div><div class="solution-grid"><article class="solution-card featured"><div class="card-top"><span class="card-icon">✳</span><span>01 / 04</span></div><div class="orbit-art" aria-hidden="true"><i class="orbit orbit-one"></i><i class="orbit orbit-two"></i><b>Q</b><span class="node node-one">✦</span><span class="node node-two">↗</span><span class="node node-three">✓</span></div><div><h3>AI agents that get it</h3><p>Helpful conversations, thoughtful answers, and support that feels human.</p></div></article><article class="solution-card"><div class="card-top"><span class="card-icon">↝</span><span>02 / 04</span></div><div><h3>Workflows on autopilot</h3><p>Connect the steps, tools, and people behind every process.</p></div><span class="card-arrow">↗</span></article><article class="solution-card"><div class="card-top"><span class="card-icon">⌘</span><span>03 / 04</span></div><div><h3>Everything connected</h3><p>Bring information together so your team has the context it needs.</p></div><span class="card-arrow">↗</span></article><article class="solution-card"><div class="card-top"><span class="card-icon">◫</span><span>04 / 04</span></div><div><h3>Insights that move you</h3><p>See what is working, spot opportunities, and keep getting better.</p></div><span class="card-arrow">↗</span></article></div></section>
+
+      <section class="how section-wrap" id="how-it-works" aria-labelledby="how-title"><div class="how-intro"><span class="kicker"><i></i> SIMPLE BY DESIGN</span><h2 id="how-title">From idea to impact<br><em>in three steps.</em></h2><p>Start with the work you want to make easier. Qubix helps you shape the flow and keeps it moving from there.</p><a class="button button-light" href="#contact">Build with Qubix <span aria-hidden="true">↗</span></a></div><div class="steps"><div class="step"><span>01</span><div><h3>Tell us the goal</h3><p>Choose a process, customer journey, or team challenge.</p></div><b>↗</b></div><div class="step"><span>02</span><div><h3>Connect the pieces</h3><p>Bring your tools, knowledge, and people into one flow.</p></div><b>↗</b></div><div class="step"><span>03</span><div><h3>Let good work happen</h3><p>Launch, learn, and refine as your team grows.</p></div><b>↗</b></div></div></section>
+
+      <section class="statement section-wrap" id="about"><span class="kicker"><i></i> THE FUTURE IS ALREADY HERE</span><h2>More human work.<br><em>Less work around it.</em></h2><p>Qubix brings smart automation into the everyday, so your team can spend more time creating, connecting, and moving forward.</p></section>
+
+      <section class="contact section-wrap" id="contact"><div><span class="kicker"><i></i> LET'S GET STARTED</span><h2>Ready to make<br>room for more?</h2><p>See how Qubix can help your team make everyday work easier.</p></div><a class="button button-primary" href="#solutions">Explore solutions <span aria-hidden="true">↗</span></a></section>
+    </main>
+
+    <footer class="footer section-wrap"><a class="logo" href="#top" aria-label="Qubix home"><span class="logo-symbol" aria-hidden="true"><i></i><i></i><i></i><i></i></span>qubix<span class="logo-dot">.</span></a><p>Smart automation, made for people.</p><nav aria-label="Footer navigation"><a href="#solutions">Solutions</a><a href="#platform">Platform</a><a href="#contact">Get started</a></nav><small>© <span id="year">2026</span> Qubix. All rights reserved.</small></footer>
+  </div>
+</body>
+</html>
