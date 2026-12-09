@@ -9,8 +9,11 @@ Two modes:
   is validated against the allowlist and falls back to rules on any error.
 """
 import json
+import logging
 
 from . import config, knowledge
+
+logger = logging.getLogger(__name__)
 
 INCIDENT_QUERIES = {
     "ORDER_NOT_CREATED_AFTER_PAYMENT": "payment captured but order not created refund",
@@ -22,10 +25,15 @@ INCIDENT_QUERIES = {
 def analyze(incident: dict, tenant_cfg: dict) -> dict:
     kb_hits = knowledge.search(INCIDENT_QUERIES.get(incident["type"], incident["type"]), k=2)
     result = _rules(incident, kb_hits)
+    result["fallback_used"] = False
     if config.LLM_API_KEY:
-        llm = _llm(incident, kb_hits, tenant_cfg)
-        if llm:
-            result.update(llm)
+        try:
+            result.update(_llm(incident, kb_hits, tenant_cfg))
+        except Exception as exc:
+            # Never expose API errors, evidence, or credentials to the client.
+            logger.warning("LLM analysis failed (%s); using rules", type(exc).__name__)
+            result["fallback_used"] = True
+            result["fallback_reason"] = "AI analysis unavailable or invalid; deterministic rules were used."
     result["policy_sources"] = [f'{h["doc"]} § {h["section"]}' for h in kb_hits]
     return result
 
@@ -65,30 +73,27 @@ def _rules(incident: dict, kb_hits: list[dict]) -> dict:
     }
 
 
-def _llm(incident: dict, kb_hits: list[dict], tenant_cfg: dict) -> dict | None:
-    """Optional. Untested against a live key in this repo; any failure falls back to rules."""
-    try:
-        import anthropic  # optional dependency
+def _llm(incident: dict, kb_hits: list[dict], tenant_cfg: dict) -> dict:
+    """Optional provider call; analyze handles failures and records fallback."""
+    import anthropic  # optional dependency
 
-        allowed = tenant_cfg["allowed_actions"] + ["escalate"]
-        prompt = (
-            "You are a customer-support incident analyst. Use ONLY the evidence and policy below.\n"
-            f"Evidence: {json.dumps({k: incident.get(k) for k in ('type', 'transaction_ref', 'order_ref', 'amount', 'evidence')})}\n"
-            f"Policy: {json.dumps(kb_hits)}\n"
-            f"Reply with JSON only: {{\"explanation\": str (max 3 sentences), "
-            f"\"recommended_action\": one of {allowed}, \"confidence\": number 0-1}}"
-        )
-        client = anthropic.Anthropic(api_key=config.LLM_API_KEY)
-        msg = client.messages.create(model=config.LLM_MODEL, max_tokens=300,
-                                     messages=[{"role": "user", "content": prompt}])
-        data = json.loads(msg.content[0].text)
-        if data.get("recommended_action") not in allowed:
-            return None
-        return {
-            "explanation": str(data["explanation"])[:800],
-            "recommended_action": data["recommended_action"],
-            "confidence": max(0.0, min(1.0, float(data["confidence"]))),
-            "engine": "llm",
-        }
-    except Exception:
-        return None
+    allowed = tenant_cfg["allowed_actions"] + ["escalate"]
+    prompt = (
+        "You are a customer-support incident analyst. Use ONLY the evidence and policy below.\n"
+        f"Evidence: {json.dumps({k: incident.get(k) for k in ('type', 'transaction_ref', 'order_ref', 'amount', 'evidence')})}\n"
+        f"Policy: {json.dumps(kb_hits)}\n"
+        f"Reply with JSON only: {{\"explanation\": str (max 3 sentences), "
+        f"\"recommended_action\": one of {allowed}, \"confidence\": number 0-1}}"
+    )
+    client = anthropic.Anthropic(api_key=config.LLM_API_KEY)
+    msg = client.messages.create(model=config.LLM_MODEL, max_tokens=300,
+                                 messages=[{"role": "user", "content": prompt}])
+    data = json.loads(msg.content[0].text)
+    if data.get("recommended_action") not in allowed:
+        raise ValueError("unsupported recommended action")
+    return {
+        "explanation": str(data["explanation"])[:800],
+        "recommended_action": data["recommended_action"],
+        "confidence": max(0.0, min(1.0, float(data["confidence"]))),
+        "engine": "llm",
+    }

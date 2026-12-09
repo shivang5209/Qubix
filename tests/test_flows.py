@@ -190,3 +190,73 @@ def test_duplicate_refund_message_matches_incident(c):
     message = result["outcome"]["customer_message"]
     assert "duplicate charge" in message
     assert "No real money has moved" in message
+
+
+def test_human_request_escalates_existing_case_once(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    for _ in range(2):
+        response = c.post("/support/query", headers=H, json={
+            "customer_ref": "cust_demo_789", "message": "Please let me talk to a human"})
+        assert response.status_code == 200
+        result = response.json()
+        assert result["case_id"] == inc["id"]
+        assert result["case_state"] == "escalated"
+    assert len(incidents(c)) == 1
+    detail = c.get(f"/incidents/{inc['id']}", headers=H).json()
+    assert any(entry["step"] == "human_requested" for entry in detail["audit_log"])
+    assert c.post(f"/incidents/{inc['id']}/approve", headers=H,
+                  json={"actor": "lead"}).status_code == 409
+
+
+def test_human_request_after_resolution_opens_new_handoff(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    c.post(f"/incidents/{inc['id']}/approve", headers=H, json={"actor": "lead"})
+    result = c.post("/support/query", headers=H, json={
+        "customer_ref": "cust_demo_789", "message": "I need a human"}).json()
+    assert result["case_state"] == "escalated"
+    assert result["case_id"] != inc["id"]
+    assert c.get(f"/incidents/{inc['id']}", headers=H).json()["state"] == "resolved"
+
+
+def test_llm_failure_is_visible_without_leaking_error(c, monkeypatch):
+    from backend.app import agent, config
+    monkeypatch.setattr(config, "LLM_API_KEY", "test-only")
+    def fail(*args):
+        raise RuntimeError("private-provider-error")
+    monkeypatch.setattr(agent, "_llm", fail)
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    analysis = inc["analysis"]
+    assert analysis["engine"] == "rules"
+    assert analysis["fallback_used"] is True
+    assert analysis["fallback_reason"]
+    assert "private-provider-error" not in str(analysis)
+    health = c.get("/health").json()
+    assert health["configured_agent_engine"] == "llm"
+    assert "agent_engine" not in health
+
+
+def test_successful_llm_analysis_reports_actual_engine(c, monkeypatch):
+    from backend.app import agent, config
+    monkeypatch.setattr(config, "LLM_API_KEY", "test-only")
+    monkeypatch.setattr(agent, "_llm", lambda *args: {
+        "explanation": "A policy-grounded explanation.",
+        "recommended_action": "mock_refund", "confidence": 0.8, "engine": "llm"})
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    assert inc["analysis"]["engine"] == "llm"
+    assert inc["analysis"]["fallback_used"] is False
+
+
+def test_rules_mode_is_not_reported_as_fallback(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    assert inc["analysis"]["engine"] == "rules"
+    assert inc["analysis"]["fallback_used"] is False

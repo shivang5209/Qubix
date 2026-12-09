@@ -47,7 +47,8 @@ def tenant(x_api_key: str | None = Header(None)) -> str:
 @app.get("/health")
 def health():
     return {"status": "ok", "gateway_reachable": gateway.is_reachable(),
-            "agent_engine": "llm" if config.LLM_API_KEY else "rules"}
+            "configured_agent_engine": "llm" if config.LLM_API_KEY else "rules",
+            "analysis_status": "See each incident for its actual engine and fallback status."}
 
 
 @app.get("/")
