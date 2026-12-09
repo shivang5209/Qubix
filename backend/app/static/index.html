@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SA02 · Incident Console (MVP)</title>
+<style>
+  :root { --bg:#0f1115; --panel:#171a21; --line:#262a33; --text:#e6e8ee; --muted:#8b93a3;
+          --accent:#5b8cff; --ok:#2fbf71; --warn:#f0a93b; --bad:#ef5a5a; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  header { padding:16px 24px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  .pill { font-size:12px; padding:2px 8px; border-radius:999px; background:var(--line); color:var(--muted); }
+  main { display:grid; grid-template-columns: 300px 1fr 360px; gap:16px; padding:16px 24px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px; min-width:0; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  button { background:var(--line); color:var(--text); border:1px solid #333a46; border-radius:7px; padding:7px 10px; cursor:pointer; font:inherit; width:100%; text-align:left; margin-bottom:6px; }
+  button:hover { border-color:var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; text-align:center; }
+  button.ghost { text-align:center; }
+  .row { display:flex; gap:6px; } .row button { width:auto; flex:1; }
+  .inc { border:1px solid var(--line); border-radius:8px; padding:10px; margin-bottom:8px; cursor:pointer; }
+  .inc:hover, .inc.sel { border-color:var(--accent); }
+  .state { font-size:11px; padding:2px 7px; border-radius:999px; font-weight:600; }
+  .s-awaiting_approval { background:#3a2e12; color:var(--warn); } .s-escalated { background:#3a1a1a; color:var(--bad); }
+  .s-resolved { background:#12321f; color:var(--ok); } .s-dismissed { background:var(--line); color:var(--muted); }
+  .s-verification_pending, .s-detected, .s-action_executed { background:#18264a; color:var(--accent); }
+  .muted { color:var(--muted); font-size:12px; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#0c0e12; border:1px solid var(--line); border-radius:6px; padding:8px; font-size:12px; max-height:220px; overflow:auto; }
+  .chat { display:flex; flex-direction:column; gap:8px; max-height:300px; overflow:auto; margin-bottom:8px; }
+  .msg { padding:8px 10px; border-radius:8px; max-width:90%; } .me { align-self:flex-end; background:var(--accent); } .bot { background:var(--line); }
+  input, textarea { width:100%; background:#0c0e12; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:8px; font:inherit; margin-bottom:6px; }
+  .tag { display:inline-block; font-size:11px; color:var(--warn); border:1px solid #5a4520; padding:0 6px; border-radius:4px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>SA02 · Proactive Support — Incident Console</h1>
+  <span class="pill" id="health">checking…</span>
+  <span class="tag">MVP · all payments and refunds are MOCKED</span>
+</header>
+<main>
+  <section>
+    <h2>1 · Simulate shop events</h2>
+    <div id="scenarios"></div>
+    <h2 style="margin-top:14px">2 · Run detection</h2>
+    <button class="primary" onclick="detect(0)">Run reconciler now</button>
+    <button class="ghost" onclick="detect(60)">Fast-forward 60s &amp; run</button>
+    <h2 style="margin-top:14px">Payment provider</h2>
+    <div class="row"><button class="ghost" onclick="gw(false)">Go down</button><button class="ghost" onclick="gw(true)">Come back</button></div>
+    <button class="ghost" onclick="post('/demo/reset').then(refresh)">Reset demo data</button>
+    <p class="muted" id="log"></p>
+  </section>
+
+  <section>
+    <h2>Incidents</h2>
+    <div id="incidents"><p class="muted">No incidents yet. Simulate a silent failure.</p></div>
+    <div id="detail"></div>
+  </section>
+
+  <section>
+    <h2>3 · Customer support chat</h2>
+    <input id="cust" value="cust_demo_789" aria-label="Customer ref">
+    <div class="chat" id="chat"></div>
+    <textarea id="q" rows="2" aria-label="Message">My money was deducted, where is my order?</textarea>
+    <button class="primary" onclick="ask()">Send</button>
+  </section>
+</main>
+<script>
+const KEY = new URLSearchParams(location.search).get("key") || "demo-key-123";
+let selected = null;
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const hdr = {"X-API-Key": KEY, "Content-Type": "application/json"};
+const get = p => fetch(p, {headers: hdr}).then(r => r.json());
+const post = (p, b) => fetch(p, {method: "POST", headers: hdr, body: JSON.stringify(b || {})}).then(async r => {
+  const j = await r.json(); if (!r.ok) throw new Error(j.detail || r.status); return j; });
+const log = t => document.getElementById("log").textContent = t;
+
+async function init() {
+  const sc = await get("/demo/scenarios");
+  document.getElementById("scenarios").innerHTML = sc.map(s =>
+    `<button onclick="scenario('${s}')">${esc(s.replace(/_/g, " "))}</button>`).join("");
+  refresh(); setInterval(refresh, 3000);
+}
+async function scenario(s) { const r = await post(`/demo/scenarios/${s}`);
+  log(`${s}: ` + r.results.map(x => `${x.event_type} → ${x.status}`).join(", ")); refresh(); }
+async function detect(ff) { const r = await post(`/detection/run?fast_forward_seconds=${ff}`);
+  log(`opened ${r.opened.length}, re-verified ${r.reverified.length}`); refresh(); }
+async function gw(up) { await post(`/demo/gateway?reachable=${up}`); refresh(); }
+
+async function refresh() {
+  const h = await get("/health");
+  document.getElementById("health").textContent = `provider ${h.gateway_reachable ? "reachable" : "DOWN"} · agent: ${h.agent_engine}`;
+  const list = await get("/incidents");
+  const el = document.getElementById("incidents");
+  if (list.length) el.innerHTML = list.map(i => `
+    <div class="inc ${i.id === selected ? "sel" : ""}" onclick="show('${i.id}')">
+      <b>${esc(i.type)}</b> <span class="state s-${esc(i.state)}">${esc(i.state.replace(/_/g, " "))}</span>
+      <div class="muted">${esc(i.id)} · ${esc(i.transaction_ref || "-")} · ${esc(i.amount ?? "")} · ${esc(i.severity)}</div>
+    </div>`).join("");
+  if (selected) show(selected, true);
+}
+
+async function show(id, quiet) {
+  selected = id;
+  const i = await get(`/incidents/${id}`);
+  const a = i.analysis || {}, p = i.policy_decision || {};
+  document.getElementById("detail").innerHTML = `
+    <h2 style="margin-top:12px">Incident ${esc(i.id)}</h2>
+    <p>${esc(a.explanation || "")}</p>
+    <p class="muted">Recommended: <b>${esc(a.recommended_action || "-")}</b> · confidence ${esc(a.confidence ?? "-")} · engine ${esc(a.engine || "-")}<br>
+    Policy: <b>${esc(p.decision || "-")}</b> — ${esc((p.reasons || []).join("; "))}<br>
+    Sources: ${esc((a.policy_sources || []).join(", "))}</p>
+    ${i.state === "awaiting_approval" ? `<div class="row">
+      <button class="primary" onclick="act('approve')">Approve mock refund</button>
+      <button class="ghost" onclick="act('escalate')">Escalate to human</button></div>` : ""}
+    ${i.outcome ? `<h2>Outcome</h2><pre>${esc(JSON.stringify(i.outcome, null, 2))}</pre>` : ""}
+    <h2>Evidence</h2><pre>${esc(JSON.stringify(i.evidence, null, 2))}</pre>
+    <h2>Audit trail</h2><pre>${esc(i.audit_log.map(l => `${l.ts}  ${l.actor}  ${l.step}`).join("\n"))}</pre>`;
+  if (!quiet) refresh();
+}
+async function act(kind) {
+  try { await post(`/incidents/${selected}/${kind}`, {actor: "support_lead@demo_shop"}); }
+  catch (e) { log(e.message); }
+  refresh();
+}
+async function ask() {
+  const q = document.getElementById("q").value, c = document.getElementById("cust").value, chat = document.getElementById("chat");
+  chat.innerHTML += `<div class="msg me">${esc(q)}</div>`;
+  const r = await post("/support/query", {customer_ref: c, message: q});
+  chat.innerHTML += `<div class="msg bot">${esc(r.reply)}${r.case_id ? `<div class="muted">case ${esc(r.case_id)} · ${esc(r.case_state)}${r.proactively_detected ? " · detected before you contacted us" : ""}</div>` : ""}</div>`;
+  chat.scrollTop = chat.scrollHeight; refresh();
+}
+init();
+</script>
+</body>
+</html>
