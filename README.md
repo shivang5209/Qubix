@@ -13,6 +13,20 @@ When the customer does write in, the chatbot already knows their case.
 > ⚠️ **MVP status:** working prototype. Payment provider, refunds and shop events are **mocked**. No real money moves.
 > See [what is mocked](docs/07_ASSUMPTIONS_AND_ROADMAP.md).
 
+> **Scope note:** proactive incident detection is **our proposed extension** of the SA02 brief, not wording from the organizers.
+> To stay directly aligned with SA02, the customer-facing support query path (understand → retrieve → resolve → escalate) is kept alongside it.
+
+## The problem
+
+Customers see a *symptom* (money deducted, order missing). The company's systems hold the *evidence* (payment status, order state, timestamps, logs), but a support agent usually has to connect those records by hand after the customer complains, repeats themselves and waits.
+
+- Error logs alone are not enough. Systems can fail **silently**, where the expected business outcome simply never happens.
+- Not every edge case can be anticipated, so detection starts from *expected outcomes* (a successful payment should have an order), not only from errors.
+- Some problems can be fixed through existing APIs; architectural defects need a developer. The agent resolves the former and escalates the latter with evidence.
+- Each company sets its own policies, allowed actions and human-approval limits.
+
+**Core hypothesis (not yet validated with real customers):** a configurable incident-resolution layer that detects customer-impacting failures, investigates them, and either runs safe authorized workflows or escalates with useful evidence would benefit companies.
+
 ---
 
 ## Quick start
@@ -80,6 +94,30 @@ flowchart LR
 - **Idempotent everywhere:** event IDs, one incident per failure, one action per incident.
 - **Minimal data:** only allowlisted event fields; card numbers, OTPs, etc. are rejected (HTTP 422).
 - **Full audit trail** of detection, analysis, policy decision, approval, action and outcome.
+- **Never ingested:** OTPs, card PAN/CVV, passwords, API secrets, full payment credentials or unredacted personal data. Hosts send only permitted identifiers; the agent fetches any extra context on demand through narrowly scoped, tenant-authorized connectors.
+- **Fail safe:** if the payment provider can't be reached, the case is `verification_pending`, never assumed paid or unpaid.
+- **No auto code changes:** the agent may recommend preventive fixes, but never edits production code.
+
+## Evaluation (proposed, not yet measured)
+
+We have **not** measured production accuracy, cost reduction or customer satisfaction, and make no such claims. Metrics to track on scripted cases:
+
+- Silent-failure detection rate
+- False positives after successful retries
+- Detection latency (event → incident) and time to a recommendation
+- Duplicate event / action prevention
+- Share of recommendations grounded in retrieved policy
+- Human-escalation accuracy for uncertain or unsafe cases
+
+## Open decisions
+
+1. Is the submission a PPT only, or a working prototype as well? (unanswered)
+2. Which LLM provider is available, and with what cost and latency limits?
+3. Which actions may run automatically versus require approval? (default: mock action or approval)
+4. What grace period is safe, and how does the demo speed up the wait?
+5. How are tenant auth, event signatures and rate limiting represented beyond the test key?
+
+Full details: [07 Assumptions & roadmap](docs/07_ASSUMPTIONS_AND_ROADMAP.md).
 
 ## Repository layout
 
