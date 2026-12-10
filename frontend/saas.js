@@ -726,7 +726,20 @@ function connectScreen() {
 }
 
 document.addEventListener('visibilitychange', schedule);
-if (path === '/') app.append(document.querySelector('#landing').content.cloneNode(true));
+if (path === '/') {
+  app.append(document.querySelector('#landing').content.cloneNode(true));
+  const install = document.querySelector('#sdk-install');
+  if (install) install.textContent = `npm install ${location.origin}/downloads/qubix-sdk-0.1.0.tgz`;
+  app.addEventListener('click', async event => {
+    const copy = event.target.closest('[data-copy]');
+    if (!copy) return;
+    try {
+      await navigator.clipboard.writeText(document.getElementById(copy.dataset.copy).textContent);
+      copy.textContent = 'Copied';
+    } catch { copy.textContent = 'Select and copy'; }
+    setTimeout(() => { copy.textContent = 'Copy'; }, 1600);
+  });
+}
 else if (hosted && !apiBase) connectScreen();
 else if (path === '/demo') {
   document.title = 'Customer demo · Qubix';

@@ -17,10 +17,12 @@ function createServer({
     '/index.html': 'index.html',
     '/styles.css': 'styles.css', '/app.js': 'app.js',
     '/saas.css': 'saas.css', '/saas.js': 'saas.js',
+    '/downloads/qubix-sdk-0.1.0.tgz': 'downloads/qubix-sdk-0.1.0.tgz',
+    '/downloads/qubix-sdk-0.1.0.zip': 'downloads/qubix-sdk-0.1.0.zip',
   }));
   const appRoute = /^\/(?:demo\/?|dashboard(?:\/(?:automations|integrations|demo|incidents(?:\/[a-zA-Z0-9_-]+)?))?\/?)?$/;
   const mime = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8'};
+    '.js': 'text/javascript; charset=utf-8', '.tgz': 'application/gzip', '.zip': 'application/zip'};
   const sessions = new Map();
   const sessionLife = 4 * 60 * 60 * 1000;
   const sessionCookie = 'qubix_operator=';
@@ -171,7 +173,8 @@ function createServer({
     if (!file) { response.writeHead(404).end('Not found'); return; }
     fs.readFile(path.join(__dirname, file), (error, content) => {
       if (error) { response.writeHead(404).end('Not found'); return; }
-      response.writeHead(200, {'Content-Type': mime[path.extname(file)], 'Cache-Control': 'no-cache'});
+      const download = file.startsWith('downloads/') ? {'Content-Disposition': `attachment; filename="${path.basename(file)}"`} : {};
+      response.writeHead(200, {'Content-Type': mime[path.extname(file)], 'Cache-Control': 'no-cache', ...download});
       response.end(content);
     });
   });

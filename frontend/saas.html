@@ -16,7 +16,7 @@
       <div class="wrap header-row">
         <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">Q</span> Qubix</a>
         <nav aria-label="Website">
-          <a href="#product">Product</a><a href="#how-it-works">How it works</a><a href="#integrations">Integrations</a>
+          <a href="#product">Product</a><a href="#how-it-works">How it works</a><a href="#integrations">Integrations</a><a href="#developers">Developers</a>
         </nav>
         <a class="button primary" href="/dashboard">Open dashboard <span aria-hidden="true">↗</span></a>
       </div>
@@ -70,6 +70,50 @@
             <article><h3>Investigation</h3><p>The MVP supports rules and optional model analysis. LangGraph is planned.</p></article>
             <article><h3>Human approval</h3><p>Tenant policy controls mock recovery and escalation.</p></article>
           </div>
+        </div>
+      </section>
+      <section id="developers" class="wrap section sdk">
+        <div class="sdk-copy">
+          <p class="eyebrow">Developers · Node.js SDK</p>
+          <h2>Connect your shop in two calls.</h2>
+          <p class="lead">Send the payment from your webhook and the order from where you write it. Qubix does the reconciliation, verification and recovery.</p>
+          <ul class="sdk-points">
+            <li><strong>Zero dependencies</strong> · Node 18+ · TypeScript types included</li>
+            <li><strong>Retry-safe</strong> · same event id on every retry, duplicates ignored</li>
+            <li><strong>Safe by default</strong> · only allowlisted fields leave your server</li>
+          </ul>
+          <div class="button-row">
+            <a class="button primary" href="/downloads/qubix-sdk-0.1.0.tgz" download>Download SDK (.tgz) <span aria-hidden="true">↓</span></a>
+            <a class="button" href="/downloads/qubix-sdk-0.1.0.zip" download>Download .zip</a>
+            <a class="button ghost" href="https://github.com/shivang5209/Qubix/tree/main/sdk/node" rel="noopener">Docs on GitHub ↗</a>
+          </div>
+          <p class="meta">v0.1.0 · MIT · Simulation prototype: payments and refunds in the demo are mocked.</p>
+        </div>
+        <div class="sdk-code">
+          <div class="code-head"><span>Install</span><button class="button ghost copy-code" type="button" data-copy="sdk-install">Copy</button></div>
+          <pre class="code-block" id="sdk-install">npm install /downloads/qubix-sdk-0.1.0.tgz</pre>
+          <div class="code-head"><span>server.js</span><button class="button ghost copy-code" type="button" data-copy="sdk-usage">Copy</button></div>
+          <pre class="code-block" id="sdk-usage">const {Qubix} = require('qubix-sdk');
+
+const qubix = new Qubix({
+  apiKey: process.env.QUBIX_API_KEY,  // server-side only
+  tenantId: 'demo_shop',
+});
+
+// 1. In your payment webhook
+await qubix.paymentSucceeded({
+  eventId: webhook.id,           // retry-safe
+  transactionRef: payment.id,
+  orderRef: order.id,
+  customerRef: customer.id,
+  amount: 1499,
+});
+
+// 2. Where your app writes the order
+await qubix.orderCreated({
+  orderRef: order.id,
+  transactionRef: payment.id,
+});</pre>
         </div>
       </section>
       <section class="wrap section final-cta"><h2>Explore the working demo</h2><div class="button-row"><a class="button primary" href="/dashboard">Open dashboard</a><a class="button" href="/demo">Try demo</a></div></section>

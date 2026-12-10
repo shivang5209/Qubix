@@ -1,0 +1,11 @@
+{
+  "name": "qubix-sdk",
+  "version": "0.1.0",
+  "description": "Send payment and order events to Qubix so it can catch customer-impacting failures before customers complain.",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": ["index.js", "index.d.ts", "README.md"],
+  "engines": {"node": ">=18"},
+  "license": "MIT",
+  "keywords": ["qubix", "payments", "customer-support", "webhooks", "reconciliation"]
+}

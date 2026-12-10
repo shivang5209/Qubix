@@ -20,7 +20,7 @@ jobs:
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q
       - run: python scripts/evaluate.py --out evaluation-ci.md
-      - run: node --test tests/frontend.test.cjs tests/prototype.test.cjs
+      - run: node --test tests/frontend.test.cjs tests/prototype.test.cjs tests/sdk.test.cjs
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
       - run: node tests/prototype.browser.cjs
