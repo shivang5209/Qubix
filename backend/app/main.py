@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 
-from . import actions, config, detection, gateway, llm, mock_scenarios, storefront, support
+from . import actions, config, detection, gateway, insights, llm, mock_scenarios, storefront, support
 from . import state_machine as sm
 from .db import connect, init_db, reset_db, row_to_incident
 from .ingest import ingest_event
@@ -122,6 +122,7 @@ def workspace(tenant_id: str = Depends(tenant)):
                       "configured": llm.enabled(), "health": "unknown"},
         },
         "storefront_enabled": config.STOREFRONT_DEMO_ENABLED,
+        "insights": insights.workspace_brief(tenant_id),
     }
 
 
@@ -206,6 +207,7 @@ def get_incident(inc_id: str, tenant_id: str = Depends(tenant)):
             inc["allowed_operations"].append("approve")
     if sm.ESCALATED in sm.TRANSITIONS.get(inc["state"], set()):
         inc["allowed_operations"].append("escalate")
+    inc["ai_brief"] = insights.incident_brief(inc)
     return inc
 
 

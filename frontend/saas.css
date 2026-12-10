@@ -268,3 +268,16 @@ dialog p, dialog label { margin-top: 8px; }
 .sdk-code .code-block { background: #111833; color: #e2e8f0; border-color: #1e2a4a; font-size: 13px; line-height: 1.55; }
 .sdk-code .copy-code { background: transparent; color: #e2e8f0; border: 1px solid #475569; padding: 4px 10px; min-height: 0; font-size: .78rem; }
 @media (max-width: 880px) { .sdk { grid-template-columns: minmax(0, 1fr); } }
+
+/* AI brief / insights */
+.ai-brief { padding: 18px 22px; border-color: #ddd6fe; background: linear-gradient(135deg, #faf5ff, #eff6ff); }
+.ai-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ai-head h2 { font-size: 1rem; margin: 0; }
+.ai-head .chip { margin-left: auto; }
+.chip.ai { background: #ede9fe; color: #5b21b6; border-color: #ddd6fe; }
+.ai-mark { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #7c3aed, #2563eb); font-size: 14px; }
+.ai-summary { font-size: 1.05rem; line-height: 1.55; color: var(--foreground); margin: 0; }
+.ai-tips { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.ai-tips li { position: relative; padding-left: 22px; color: var(--muted-foreground); font-size: .93rem; }
+.ai-tips li::before { content: "→"; position: absolute; left: 0; color: #7c3aed; font-weight: 700; }
+.detail-columns { margin-top: 16px; }

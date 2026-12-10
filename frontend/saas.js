@@ -251,6 +251,17 @@ function recovery(data) {
     </aside>`;
 }
 
+function aiBrief(brief, label) {
+  if (!brief) return '';
+  const source = brief.engine === 'llm' ? `AI · ${esc(brief.model || 'model')}` : 'Rules engine';
+  return `<section class="panel ai-brief" aria-label="${esc(label)}"><div class="ai-head">
+      <span class="ai-mark" aria-hidden="true">✦</span><h2>${esc(label)}</h2>
+      <span class="chip ${brief.engine === 'llm' ? 'ai' : ''}">${source}${brief.fallback_used ? ' · AI unavailable' : ''}</span></div>
+    <p class="ai-summary">${brief.summary.map(esc).join('<br>')}</p>
+    ${brief.tips?.length ? `<ul class="ai-tips">${brief.tips.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+  </section>`;
+}
+
 function detail(data) {
   const tabs = [['overview', 'Overview'], ['investigation', 'Investigation'], ['timeline', 'Timeline']];
   const tab = tabs.some(([id]) => id === params.get('tab')) ? params.get('tab') : 'overview';
@@ -259,6 +270,7 @@ function detail(data) {
     <p class="meta"><span class="mono">${esc(data.id)}</span> · Detected ${when(data.created_at)}</p></div></div>
     <nav class="tabs" aria-label="Incident views">${tabs.map(([id, label]) =>
       `<a href="${incidentUrl(data.id)}?tab=${id}"${id === tab ? ' aria-current="page"' : ''}>${label}</a>`).join('')}</nav>
+    ${aiBrief(data.ai_brief, 'AI brief')}
     <div class="columns detail-columns"><div class="stack">${tab === 'timeline' ? timeline(data) :
       tab === 'investigation' ? investigation(data) + timeline(data) : evidence(data) + investigation(data)}</div>
     ${recovery(data)}</div>`;
@@ -428,7 +440,7 @@ async function loadWorkspace(force = false) {
     } else if (path === '/dashboard') {
       const [data, rows] = await Promise.all([api('/workspace'), api('/incidents')]);
       html = head('Overview', 'Monitor and review customer-impacting incidents.', '<a class="button primary" href="/demo">Open demo</a>') +
-        `<div class="stack">${metrics(data.metrics)}${queue(rows.slice(0, 6))}
+        `<div class="stack">${aiBrief(data.insights, 'AI insights')}${metrics(data.metrics)}${queue(rows.slice(0, 6))}
         <div class="columns">${activity(data.recent_activity)}
         <section class="panel inset"><h2>Integration health</h2>${health(data.integrations)}
           <a href="/dashboard/integrations">View integrations</a></section></div></div>`;

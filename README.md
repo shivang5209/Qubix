@@ -33,6 +33,8 @@ Customers see a *symptom* (money deducted, order missing). The company's systems
 
 **Windows, one click:** double-click `start-qubix.bat` (needs Python 3.10+ and Node.js). It starts the backend and the web app and opens **http://127.0.0.1:3000**. Sign in to the dashboard with the demo operator key `demo-key-123`.
 
+**AI insights (Ollama-ready):** the Overview shows a 2-line situation summary with tips, and every incident gets a 2-line AI brief with next-step tips. Built from real case data; with `OLLAMA_API_KEY` in `.env` the AI words it, and any line citing numbers or IDs not in the data falls back to the rules engine. Cached, so polling does not re-call the AI.
+
 **Node.js SDK:** shops integrate with two calls (`paymentSucceeded`, `orderCreated`). Source in [`sdk/node`](sdk/node); downloadable from the website's Developers section. Rebuild downloads with `python scripts/build_sdk.py`.
 
 **Share it online (Firebase):** the web app is hosted on Firebase and talks to your laptop through a free tunnel. One-time `deploy-firebase.bat`, then `start-qubix-public.bat` before each demo prints the share link and a fresh operator key. Details: [docs/13_HOSTING.md](docs/13_HOSTING.md).

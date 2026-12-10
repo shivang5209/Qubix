@@ -78,8 +78,11 @@ def status() -> dict:
             "reason": s.get("reason")}
 
 
-def chat(messages: list[dict], system: str, max_tokens: int = 700, json_mode: bool = False) -> str:
+def chat(messages: list[dict], system: str, max_tokens: int = 700, json_mode: bool = False,
+         timeout: float | None = None) -> str:
     s = settings()
+    if timeout:
+        s["timeout"] = min(s["timeout"], timeout)
     if not s["enabled"]:
         raise LLMError("LLM is not configured")
     try:
