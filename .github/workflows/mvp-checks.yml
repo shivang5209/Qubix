@@ -24,6 +24,8 @@ jobs:
       - run: npm install --no-save playwright
       - run: npx playwright install --with-deps chromium
       - run: node tests/prototype.browser.cjs
+      - run: node tests/saas.browser.cjs
+      - run: node tests/hosted.browser.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

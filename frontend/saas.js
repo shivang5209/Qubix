@@ -38,6 +38,31 @@ const facts = rows => `<dl class="facts">${rows.map(([label, value]) =>
 const skeleton = '<div class="panel skeleton" role="status" aria-label="Loading"></div>';
 const head = (titleText, description, action = '') => `<div class="page-head"><div><h1>${esc(titleText)}</h1>
   ${description ? `<p class="muted">${esc(description)}</p>` : ''}</div>${action}</div>`;
+// Hosted mode: the page is served by Firebase Hosting and talks to a Qubix server running elsewhere
+// (usually a laptop exposed through a tunnel). Locally, the page and the server share one origin.
+const store = {
+  get: (area, key) => { try { return window[area].getItem(key); } catch { return null; } },
+  set: (area, key, value) => { try { value == null ? window[area].removeItem(key) : window[area].setItem(key, value); } catch {} },
+};
+const hosted = !['127.0.0.1', 'localhost'].includes(location.hostname);
+function serverOrigin(value) {
+  try {
+    const url = new URL(value);
+    const local = ['127.0.0.1', 'localhost'].includes(url.hostname);
+    if (url.protocol === 'https:' || (url.protocol === 'http:' && local)) return url.origin;
+  } catch {}
+  return null;
+}
+if (hosted && params.get('server')) {
+  const origin = serverOrigin(params.get('server'));
+  if (origin && origin !== store.get('localStorage', 'qubix_server')) {
+    store.set('localStorage', 'qubix_server', origin);
+    store.set('sessionStorage', 'qubix_session', null);
+    store.set('localStorage', 'qubix_checkout', null);
+  }
+  history.replaceState(null, '', location.pathname);
+}
+const apiBase = hosted ? store.get('localStorage', 'qubix_server') : '';
 let currentSession = {};
 let currentIncident;
 let checkoutId;
@@ -47,10 +72,24 @@ let failures = 0;
 let workspaceRequest = 0;
 
 async function api(route, {method = 'GET', body} = {}) {
-  const result = await fetch('/saas-api' + route, {
-    method, cache: 'no-store', signal: AbortSignal.timeout(12000),
-    ...(body ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}),
-  });
+  if (hosted && !apiBase) throw Object.assign(new Error('No Qubix server is connected.'), {status: 0});
+  const headers = body ? {'Content-Type': 'application/json'} : {};
+  if (hosted) {
+    const session = store.get('sessionStorage', 'qubix_session');
+    const checkout = store.get('localStorage', 'qubix_checkout');
+    if (session) headers['X-Qubix-Session'] = session;
+    if (checkout) headers['X-Qubix-Checkout'] = checkout;
+  }
+  let result;
+  try {
+    result = await fetch(apiBase + '/saas-api' + route, {
+      method, cache: 'no-store', signal: AbortSignal.timeout(12000), headers,
+      ...(body ? {body: JSON.stringify(body)} : {}),
+    });
+  } catch (error) {
+    if (!hosted) throw error;
+    throw new Error(`Cannot reach the Qubix server at ${apiBase}. Is start-qubix-public.bat still running on the host laptop?`);
+  }
   let data;
   try { data = await result.json(); } catch { data = {}; }
   if (!result.ok) {
@@ -603,7 +642,8 @@ app.addEventListener('submit', event => {
   const button = event.submitter || form.querySelector('button[type=submit], button:not([type])');
   const commands = {
     login: async () => {
-      await api('/session', {method: 'POST', body: {key: values.get('key')}});
+      const signedIn = await api('/session', {method: 'POST', body: {key: values.get('key')}});
+      if (signedIn.token) store.set('sessionStorage', 'qubix_session', signedIn.token);
       location.reload();
     },
     'review-form': () => submitReview(form),
@@ -628,7 +668,11 @@ app.addEventListener('click', event => {
   const commands = {
     approve: () => openReview('approve'), escalate: () => openReview('escalate'),
     'cancel-review': () => document.querySelector('#review').close(),
-    logout: async () => { await api('/session', {method: 'DELETE'}); location.reload(); },
+    logout: async () => {
+      await api('/session', {method: 'DELETE'});
+      store.set('sessionStorage', 'qubix_session', null);
+      location.reload();
+    },
     retry: async () => { if (path === '/demo') await loadCustomer(); else await loadWorkspace(true); schedule(); },
     copy: async () => {
       await navigator.clipboard.writeText(document.querySelector('#endpoint-example').textContent);
@@ -641,6 +685,7 @@ app.addEventListener('click', event => {
     checkout: async () => {
       notice(output, '');
       const created = await api('/storefront/checkouts', {method: 'POST', body: {sku: button.dataset.sku}});
+      if (created.checkout_session) store.set('localStorage', 'qubix_checkout', created.checkout_session);
       checkoutId = created.checkout_id;
       document.querySelector('#messages').replaceChildren();
       await loadCheckout();
@@ -662,8 +707,27 @@ app.addEventListener('keydown', event => {
   const node = event.target.closest?.('[data-do="node"]');
   if (node && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); showNode(node.dataset.node); }
 });
+function connectScreen() {
+  document.title = 'Connect · Qubix';
+  app.innerHTML = `<header class="site-header"><div class="wrap header-row">${brand}<a class="button" href="/">Back to website</a></div></header>
+    <main id="main" class="wrap section"><div class="panel inset login"><h1>Connect to a Qubix server</h1>
+      <p class="muted">This hosted page runs the Qubix app, but the incidents, payments and chat live on a Qubix server.
+      Open the link printed by <code>start-qubix-public.bat</code>, or paste the server address below.</p>
+      <form id="connect" class="stack"><label>Server address<input name="server" type="url" required placeholder="https://example.trycloudflare.com"></label>
+      <div><button class="button primary">Connect</button></div><p class="notice" role="status"></p></form></div></main>`;
+  document.querySelector('#connect').addEventListener('submit', event => {
+    event.preventDefault();
+    const origin = serverOrigin(new FormData(event.target).get('server'));
+    const status = event.target.querySelector('[role=status]');
+    if (!origin) return notice(status, 'Enter an https:// address.', 'error');
+    store.set('localStorage', 'qubix_server', origin);
+    location.reload();
+  });
+}
+
 document.addEventListener('visibilitychange', schedule);
 if (path === '/') app.append(document.querySelector('#landing').content.cloneNode(true));
+else if (hosted && !apiBase) connectScreen();
 else if (path === '/demo') {
   document.title = 'Customer demo · Qubix';
   void loadCustomer();

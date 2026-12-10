@@ -33,6 +33,8 @@ Customers see a *symptom* (money deducted, order missing). The company's systems
 
 **Windows, one click:** double-click `start-qubix.bat` (needs Python 3.10+ and Node.js). It starts the backend and the web app and opens **http://127.0.0.1:3000**. Sign in to the dashboard with the demo operator key `demo-key-123`.
 
+**Share it online (Firebase):** the web app is hosted on Firebase and talks to your laptop through a free tunnel. One-time `deploy-firebase.bat`, then `start-qubix-public.bat` before each demo prints the share link and a fresh operator key. Details: [docs/13_HOSTING.md](docs/13_HOSTING.md).
+
 **Manual setup:**
 
 ```bash
@@ -201,6 +203,7 @@ tests/                 Backend scenario tests + frontend and browser checks
 | [10 Evaluation results](docs/10_EVALUATION_RESULTS.md) | Measured results on 210 scripted cases |
 | [11 Judge Q&A](docs/11_JUDGE_QA.md) | Likely questions with short answers |
 | [12 System test report](docs/12_SYSTEM_TEST_REPORT.md) | Real browser test: issues found and fixed |
+| [13 Hosting](docs/13_HOSTING.md) | Frontend on Firebase, server on your laptop via tunnel |
 
 ## Team Qubix
 

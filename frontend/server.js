@@ -8,6 +8,8 @@ function createServer({
   operatorKey = process.env.SA02_DEMO_KEY,
   adminKey = process.env.SA02_STOREFRONT_ADMIN_KEY,
   secureCookies = process.env.SA02_SECURE_COOKIES === 'true',
+  // Pages hosted elsewhere (e.g. https://<project>.web.app) that may call this server. Comma-separated origins.
+  allowedOrigins = (process.env.SA02_ALLOWED_ORIGINS || '').split(',').map(o => o.trim().replace(/\/$/, '')).filter(Boolean),
 } = {}) {
   const target = new URL(backend);
   if (target.protocol !== 'http:') throw new Error('BACKEND_URL must be a local HTTP backend URL');
@@ -28,7 +30,7 @@ function createServer({
   const allowedOperatorWrites = /^\/incidents\/[a-zA-Z0-9_-]+\/(?:approve|escalate)$/;
   const customerCheckout = /^\/storefront\/checkouts\/[a-zA-Z0-9_-]+$/;
   function json(response, status, payload, headers = {}) {
-    response.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers});
+    response.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...response.cors, ...headers});
     response.end(JSON.stringify(payload));
   }
 
@@ -36,10 +38,24 @@ function createServer({
     let url;
     try { url = new URL(request.url, 'http://localhost'); }
     catch { response.writeHead(400).end('Bad request'); return; }
+    // Cross-site calls from an allowed hosted page carry tokens in headers (browsers drop cross-site cookies).
+    const origin = request.headers.origin;
+    const crossSite = Boolean(origin) && allowedOrigins.includes(origin);
+    const cors = crossSite ? {
+      'Access-Control-Allow-Origin': origin, 'Vary': 'Origin',
+      'Access-Control-Allow-Headers': 'Content-Type, X-Qubix-Session, X-Qubix-Checkout',
+      'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE', 'Access-Control-Max-Age': '600',
+    } : {};
+    response.cors = cors;
+    if (request.method === 'OPTIONS' && url.pathname.startsWith('/saas-api/')) {
+      response.writeHead(crossSite ? 204 : 403, cors).end();
+      return;
+    }
     const cookies = (request.headers.cookie || '').split(';').map(part => part.trim());
     const cookie = name => cookies.find(part => part.startsWith(name))?.slice(name.length);
-    const currentToken = cookie(sessionCookie);
-    const checkout = /^(checkout_[a-f\d]{32})\.([a-zA-Z0-9_-]{40,50})$/.exec(cookie(checkoutCookie) || '');
+    const header = name => (crossSite && typeof request.headers[name] === 'string') ? request.headers[name] : undefined;
+    const currentToken = header('x-qubix-session') || cookie(sessionCookie);
+    const checkout = /^(checkout_[a-f\d]{32})\.([a-zA-Z0-9_-]{40,50})$/.exec(header('x-qubix-checkout') || cookie(checkoutCookie) || '');
     const authenticated = (sessions.get(currentToken) || 0) > Date.now();
     const method = request.method;
     if (url.pathname === '/saas-api/customer-session' && method === 'GET') {
@@ -73,7 +89,7 @@ function createServer({
         sessions.delete(currentToken);
         const token = randomBytes(32).toString('base64url');
         sessions.set(token, Date.now() + sessionLife);
-        return json(response, 200, {signedIn: true},
+        return json(response, 200, {signedIn: true, ...(crossSite ? {token} : {})},
           {'Set-Cookie': sessionCookie + token + cookieFlags + '; Max-Age=' + sessionLife / 1000});
       } catch {
         return json(response, 400, {detail: 'Could not read the sign-in request.'});
@@ -128,7 +144,8 @@ function createServer({
               if (!/^checkout_[a-f\d]{32}$/.test(checkout_id) || !/^[a-zA-Z0-9_-]{40,50}$/.test(checkout_token)) {
                 throw new Error('Invalid checkout');
               }
-              return json(response, 201, {checkout_id, ...data},
+              const session = checkout_id + '.' + checkout_token;
+              return json(response, 201, {checkout_id, ...data, ...(crossSite ? {checkout_session: session} : {})},
                 {'Set-Cookie': checkoutCookie + checkout_id + '.' + checkout_token + cookieFlags + '; Max-Age=14400'});
             } catch {
               return json(response, 502, {detail: 'Checkout returned an invalid response.'});
@@ -136,7 +153,7 @@ function createServer({
           });
           return;
         }
-        response.writeHead(incoming.statusCode, incoming.headers);
+        response.writeHead(incoming.statusCode, {...incoming.headers, ...cors});
         incoming.pipe(response);
         incoming.on('error', () => response.destroy());
       });

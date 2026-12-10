@@ -1,0 +1,10 @@
+{
+  "hosting": {
+    "public": "frontend",
+    "ignore": ["server.js", "package.json", "package-lock.json", "README.md", "index.html", "app.js",
+               "styles.css", "firebase.js", "firebase-config.js", ".gitignore", "node_modules/**", "**/.*"],
+    "cleanUrls": true,
+    "rewrites": [{"source": "**", "destination": "/saas.html"}],
+    "headers": [{"source": "**/*.@(js|css|html)", "headers": [{"key": "Cache-Control", "value": "no-cache"}]}]
+  }
+}
