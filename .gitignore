@@ -7,3 +7,4 @@ venv/
 .env
 .pytest_cache/
 .DS_Store
+evaluation-ci.md
