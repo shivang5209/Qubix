@@ -24,7 +24,7 @@ function createServer({
   const sessionCookie = 'qubix_operator=';
   const checkoutCookie = 'qubix_checkout=';
   const cookieFlags = '; Path=/; HttpOnly; SameSite=Strict' + (secureCookies ? '; Secure' : '');
-  const allowedOperatorReads = /^(?:\/workspace|\/incidents(?:\/[a-zA-Z0-9_-]+)?)$/;
+  const allowedOperatorReads = /^(?:\/workspace|\/workflow|\/incidents(?:\/[a-zA-Z0-9_-]+)?)$/;
   const allowedOperatorWrites = /^\/incidents\/[a-zA-Z0-9_-]+\/(?:approve|escalate)$/;
   const customerCheckout = /^\/storefront\/checkouts\/[a-zA-Z0-9_-]+$/;
   function json(response, status, payload, headers = {}) {

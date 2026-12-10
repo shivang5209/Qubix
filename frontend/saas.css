@@ -217,3 +217,42 @@ dialog p, dialog label { margin-top: 8px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
 }
+
+/* Automations: n8n-style live workflow canvas */
+.wf-panel { overflow: hidden; }
+.wf-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+.wf-stats div { padding: 14px 20px; display: grid; gap: 2px; border-left: 1px solid var(--border); }
+.wf-stats div:first-child { border-left: 0; }
+.wf-stats strong { font-size: 1.5rem; line-height: 1.1; }
+.wf-scroll { overflow-x: auto; background-color: #fbfbfd; background-image: radial-gradient(#d4d4d8 1px, transparent 1px); background-size: 20px 20px; padding: 24px 12px; }
+.wf-svg { display: block; width: 2270px; max-width: none; height: auto; font-family: inherit; }
+.wf-scroll.fit .wf-svg { width: 100%; }
+.wf-edge path { fill: none; stroke: #a1a1aa; stroke-width: 2; }
+.wf-edge.has path { stroke: #71717a; }
+.wf-edge text { font-size: 11px; fill: var(--muted-foreground); paint-order: stroke; stroke: #fbfbfd; stroke-width: 4px; }
+#wf-arrow path { fill: #71717a; }
+.wf-edge.active path, .wf-edge.done path { stroke: var(--accent); stroke-width: 3; stroke-dasharray: 8 6; animation: wf-flow .6s linear infinite; }
+.wf-edge.done path { animation: none; stroke-dasharray: none; }
+.wf-edge.active text, .wf-edge.done text { fill: var(--accent); font-weight: 600; }
+@keyframes wf-flow { to { stroke-dashoffset: -14; } }
+.wf-node { cursor: pointer; outline: none; }
+.wf-box { fill: #fff; stroke: #d4d4d8; stroke-width: 1.5; transition: stroke .2s, filter .2s; }
+.wf-node:hover .wf-box, .wf-node:focus-visible .wf-box, .wf-node.selected .wf-box { stroke: var(--accent); stroke-width: 2.5; }
+.wf-node.active .wf-box { stroke: var(--accent); stroke-width: 3; filter: drop-shadow(0 0 10px rgba(37, 99, 235, .55)); }
+.wf-node.done .wf-box { stroke: #16a34a; stroke-width: 2.5; }
+.wf-title { font-size: 13px; font-weight: 700; fill: var(--foreground); }
+.wf-sub { font-size: 11px; fill: var(--muted-foreground); }
+.wf-glyph { font-size: 15px; fill: #fff; font-weight: 700; }
+.wf-count rect { fill: var(--foreground); }
+.wf-count text { font-size: 11px; font-weight: 700; fill: #fff; }
+.k-trigger .wf-stripe, .k-trigger .wf-icon, .wf-legend .k-trigger { fill: #16a34a; background: #16a34a; }
+.k-logic .wf-stripe, .k-logic .wf-icon, .wf-legend .k-logic { fill: #ea580c; background: #ea580c; }
+.k-ai .wf-stripe, .k-ai .wf-icon, .wf-legend .k-ai { fill: #7c3aed; background: #7c3aed; }
+.k-action .wf-stripe, .k-action .wf-icon, .wf-legend .k-action { fill: #2563eb; background: #2563eb; }
+.k-human .wf-stripe, .k-human .wf-icon, .wf-legend .k-human { fill: #ca8a04; background: #ca8a04; }
+.k-end .wf-stripe, .k-end .wf-icon { fill: #71717a; }
+.wf-legend { display: flex; gap: 18px; flex-wrap: wrap; padding: 12px 20px; font-size: .85rem; color: var(--muted-foreground); }
+.wf-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.wf-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+@media (max-width: 720px) { .wf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .wf-stats div { border-left: 0; } }
+@media (prefers-reduced-motion: reduce) { .wf-edge.active path { animation: none; } }

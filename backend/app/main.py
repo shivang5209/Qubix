@@ -125,6 +125,66 @@ def workspace(tenant_id: str = Depends(tenant)):
     }
 
 
+@app.get("/workflow")
+def workflow(tenant_id: str = Depends(tenant)):
+    """Live view of the recovery workflow: per-node counts from the audit log, plus the latest run's path."""
+    with connect() as conn:
+        def n(sql, *args):
+            return conn.execute(sql, args).fetchone()[0] or 0
+
+        steps = {r["step"]: r["c"] for r in conn.execute(
+            """SELECT a.step, COUNT(*) AS c FROM audit_log a JOIN incidents i ON i.id=a.incident_id
+               WHERE i.tenant_id=? GROUP BY a.step""", (tenant_id,))}
+        llm_runs = n("""SELECT COUNT(*) FROM audit_log a JOIN incidents i ON i.id=a.incident_id
+                        WHERE i.tenant_id=? AND a.step='analysis_completed' AND a.actor='agent:llm'""", tenant_id)
+        events = n("SELECT COUNT(*) FROM events WHERE tenant_id=?", tenant_id)
+        duplicates = n("SELECT COUNT(*) FROM audit_log WHERE step='duplicate_event_ignored'")
+        paid = n("SELECT COUNT(*) FROM payments WHERE tenant_id=? AND status='succeeded'", tenant_id)
+        latest = conn.execute(  # the incident with the most recent activity (audit ids are strictly ordered)
+            """SELECT i.id FROM audit_log a JOIN incidents i ON i.id=a.incident_id
+               WHERE i.tenant_id=? AND i.type!='CUSTOMER_REPORTED' ORDER BY a.id DESC LIMIT 1""",
+            (tenant_id,)).fetchone()
+        run_steps = [r["step"] for r in conn.execute(
+            "SELECT step FROM audit_log WHERE incident_id=? ORDER BY id", (latest["id"],))] if latest else []
+
+    def ends(state):
+        return sum(c for step, c in steps.items() if step.endswith("->" + state))
+
+    counts = {
+        "trigger": events, "grace": paid, "check": steps.get("incident_detected", 0),
+        "verify": steps.get("analysis_completed", 0) + ends(sm.VERIFICATION_PENDING),
+        "ai": steps.get("analysis_completed", 0), "policy": steps.get("policy_decision", 0),
+        "human": ends(sm.AWAITING_APPROVAL), "escalate": ends(sm.ESCALATED),
+        "refund": steps.get("action_executed", 0), "outcome": ends(sm.RESOLVED),
+        "notify": steps.get("customer_query_matched", 0), "dismissed": ends(sm.DISMISSED),
+    }
+    path = []
+    if run_steps:
+        path = ["trigger", "grace", "check"]
+        has = lambda key: any(key in s for s in run_steps)
+        if has("analysis_completed") or has("->verification_pending"):
+            path.append("verify")
+        for key, node in [("analysis_completed", "ai"), ("policy_decision", "policy"),
+                          ("->awaiting_approval", "human"), ("->escalated", "escalate"),
+                          ("action_executed", "refund"), ("->resolved", "outcome"),
+                          ("->dismissed", "dismissed"), ("customer_query_matched", "notify")]:
+            if has(key):
+                path.append(node)
+    cfg = config.TENANTS[tenant_id]
+    return {
+        "counts": counts,
+        "extra": {"duplicates_ignored": duplicates, "llm_runs": llm_runs,
+                  "approved": steps.get("approval_granted", 0),
+                  "parked": ends(sm.VERIFICATION_PENDING)},
+        "config": {"grace_seconds": cfg["grace_period_seconds"],
+                   "escalate_above_amount": cfg["escalate_above_amount"],
+                   "min_confidence": cfg["min_confidence"],
+                   "approval_required_for": cfg["approval_required_for"],
+                   "model": llm.status() if llm.enabled() else None},
+        "last_run": {"incident_id": latest["id"] if latest else None, "path": path},
+    }
+
+
 @app.get("/incidents/{inc_id}")
 def get_incident(inc_id: str, tenant_id: str = Depends(tenant)):
     inc = detection.get_incident(inc_id)

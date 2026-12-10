@@ -225,19 +225,113 @@ function detail(data) {
     ${recovery(data)}</div>`;
 }
 
-function automation(data) {
-  const workflow = data.workflow;
-  return `${head('Automations', 'Read-only workflow and policy configuration.')}
-    <div class="columns"><section class="panel"><div class="panel-head"><h2>Payment confirmed, merchant order missing</h2></div>
-    <ol class="workflow">${['Receive merchant event', 'Reconcile the expected order', 'Verify with the mock provider',
-      'Investigate evidence', 'Evaluate tenant policy', 'Review or escalate', 'Verify mock outcome']
-      .map(step => `<li>${step}</li>`).join('')}</ol></section>
+const WF_W = 168, WF_H = 84;
+let workflowData;
+function wfNodes(wf) {
+  const c = wf.config, amount = money((c.escalate_above_amount || 0) * 100, 'INR');
+  return [
+    {id: 'trigger', x: 20, y: 150, kind: 'trigger', icon: '⚡', title: 'Merchant webhook', sub: 'Payment + order events'},
+    {id: 'grace', x: 248, y: 150, kind: 'logic', icon: '⏱', title: 'Wait', sub: `Grace period ${c.grace_seconds}s`},
+    {id: 'check', x: 476, y: 150, kind: 'logic', icon: '⑂', title: 'IF order missing', sub: 'Reconcile states'},
+    {id: 'verify', x: 704, y: 150, kind: 'action', icon: '⛨', title: 'Verify payment', sub: 'Provider re-check'},
+    {id: 'ai', x: 932, y: 150, kind: 'ai', icon: '✦', title: 'AI agent', sub: c.model ? c.model.model : 'Rules engine'},
+    {id: 'policy', x: 1160, y: 150, kind: 'logic', icon: '⚖', title: 'Policy gate', sub: `Over ${amount} → human`},
+    {id: 'human', x: 1400, y: 40, kind: 'human', icon: '☺', title: 'Human approval', sub: 'Support lead'},
+    {id: 'refund', x: 1628, y: 40, kind: 'action', icon: '↺', title: 'Mock refund', sub: 'Idempotent, once'},
+    {id: 'outcome', x: 1856, y: 40, kind: 'action', icon: '✓', title: 'Verify outcome', sub: 'Read refund back'},
+    {id: 'notify', x: 2084, y: 40, kind: 'ai', icon: '✉', title: 'Notify customer', sub: 'Chatbot answers'},
+    {id: 'dismissed', x: 1628, y: 210, kind: 'end', icon: '■', title: 'No refund', sub: 'Order appeared'},
+    {id: 'escalate', x: 1400, y: 290, kind: 'human', icon: '⇪', title: 'Escalate', sub: 'Human team + evidence'},
+  ];
+}
+const WF_EDGES = [
+  ['trigger', 'grace'], ['grace', 'check'], ['check', 'verify'], ['verify', 'ai'], ['ai', 'policy'],
+  ['policy', 'human', 'needs approval'], ['policy', 'escalate', 'escalate'], ['human', 'refund'],
+  ['refund', 'outcome'], ['outcome', 'notify'], ['human', 'dismissed', 'order appeared'],
+];
+const WF_INFO = {
+  trigger: wf => ['Trigger · Merchant webhook', `POST /events receives payment.succeeded, payment.failed and order.created. Only allowlisted fields are accepted; card numbers, CVV and OTPs are rejected. ${wf.extra.duplicates_ignored} replayed webhook(s) ignored so far.`],
+  grace: wf => ['Wait · Grace period', `Waits ${wf.config.grace_seconds} seconds after a confirmed payment before deciding the order is missing, so slow orders and retries never raise a false alarm.`],
+  check: () => ['IF · Order missing?', 'Deterministic reconciliation: payment succeeded but no matching order, or one order charged twice. Each failure opens exactly one incident.'],
+  verify: wf => ['Action · Verify with payment provider', `Re-reads the provider’s authoritative status instead of trusting a log line. If the provider is unreachable the case is parked, never guessed (${wf.extra.parked} parked so far).`],
+  ai: wf => ['AI agent · Explain and recommend', wf.config.model ? `Model: ${wf.config.model.provider} · ${wf.config.model.model}. Writes a plain explanation citing the refund policy and recommends one action from an allowlist. Falls back to the rules engine on any failure (${wf.extra.llm_runs} AI run(s)).` : 'No AI key configured: the deterministic rules engine writes the explanation and recommendation. Add an Ollama key to switch to the AI model.'],
+  policy: wf => ['Switch · Company policy', `Escalates when the amount is over ${money(wf.config.escalate_above_amount * 100, 'INR')}, confidence is below ${wf.config.min_confidence}, or the action is not allowed. Requires approval for: ${wf.config.approval_required_for.map(pretty).join(', ')}.`],
+  human: wf => ['Human · Approval', `A support lead reviews the evidence and approves or escalates. ${wf.extra.approved} approval(s) so far. Money never moves on the AI’s word alone.`],
+  refund: () => ['Action · Mock refund', 'Re-checks the order and payment right before acting, claims an idempotency key, then refunds exactly once. Simulated: no real money moves.'],
+  outcome: () => ['Action · Verify outcome', 'Reads the refund status back from the provider. Only a settled refund resolves the incident.'],
+  notify: () => ['Chatbot · Notify customer', 'When the customer asks “where is my order?”, the assistant answers from the resolved case, often before they would have complained.'],
+  dismissed: () => ['End · No refund needed', 'If the order shows up between detection and approval, the refund is cancelled and the incident closes safely.'],
+  escalate: () => ['Human · Escalate', 'High-value, low-confidence or unknown cases go to a human team with the full evidence and audit trail.'],
+};
+const plural = n => `${n} ${n === 1 ? 'item' : 'items'}`;
+function wfCanvas(wf) {
+  const nodes = wfNodes(wf), at = Object.fromEntries(nodes.map(n => [n.id, n]));
+  const edges = WF_EDGES.map(([from, to, label]) => {
+    const a = at[from], b = at[to], x1 = a.x + WF_W, y1 = a.y + WF_H / 2, x2 = b.x, y2 = b.y + WF_H / 2;
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, n = wf.counts[to] || 0;
+    const tag = `${label ? label + ' · ' : ''}${plural(n)}`;
+    return `<g class="wf-edge${n ? ' has' : ''}" data-edge="${from}-${to}">
+      <path d="M${x1} ${y1} C${x1 + 45} ${y1}, ${x2 - 45} ${y2}, ${x2} ${y2}" marker-end="url(#wf-arrow)"/>
+      <text x="${mx}" y="${my - 8}" text-anchor="middle">${esc(tag)}</text></g>`;
+  }).join('');
+  const boxes = nodes.map(n => `<g class="wf-node k-${n.kind}" data-do="node" data-node="${n.id}" tabindex="0" role="button"
+      aria-label="${esc(n.title)}: ${plural(wf.counts[n.id] || 0)}. Show details" transform="translate(${n.x} ${n.y})">
+      <rect class="wf-box" width="${WF_W}" height="${WF_H}" rx="14"/><rect class="wf-stripe" width="6" height="${WF_H}" rx="3"/>
+      <circle class="wf-icon" cx="30" cy="30" r="15"/><text class="wf-glyph" x="30" y="35" text-anchor="middle">${n.icon}</text>
+      <text class="wf-title" x="52" y="27">${esc(n.title)}</text>
+      <text class="wf-sub" x="16" y="62">${esc(n.sub)}</text>
+      <g class="wf-count"><rect x="${WF_W - 34}" y="-10" width="40" height="22" rx="11"/>
+      <text x="${WF_W - 14}" y="5" text-anchor="middle">${wf.counts[n.id] || 0}</text></g></g>`).join('');
+  return `<svg class="wf-svg" viewBox="0 0 2270 400" width="2270" height="400" role="group" aria-label="Recovery workflow">
+    <defs><marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z"/></marker></defs>${edges}${boxes}</svg>`;
+}
+
+function automation(data, wf) {
+  workflowData = wf;
+  const workflow = data.workflow, last = wf.last_run;
+  const stats = [['Runs', wf.counts.check], ['AI analyses', wf.counts.ai], ['Refunds', wf.counts.refund],
+    ['Escalations', wf.counts.escalate], ['Webhooks deduped', wf.extra.duplicates_ignored]];
+  return `${head('Automations', 'The live recovery workflow. Counts come from the audit log of every run.',
+      `<div class="button-row">${chip('Active', 'success')}<button class="button" data-do="fit" aria-pressed="false">Fit to screen</button><button class="button primary" data-do="replay"${last.path.length ? '' : ' disabled'}>▶ Replay last run</button></div>`)}
+    <section class="panel wf-panel"><div class="panel-head"><div><h2>Payment confirmed, merchant order missing</h2>
+      <p class="meta">${last.incident_id ? `Last run: <a href="${incidentUrl(last.incident_id)}">${esc(last.incident_id)}</a>` : 'No runs yet: simulate a checkout in the customer demo'} · Click any node for details</p></div></div>
+      <div class="wf-stats">${stats.map(([k, v]) => `<div><strong>${esc(v)}</strong><span class="muted">${esc(k)}</span></div>`).join('')}</div>
+      <div class="wf-scroll">${wfCanvas(wf)}</div>
+      <div class="wf-legend">${[['trigger', 'Trigger'], ['logic', 'Logic'], ['ai', 'AI'], ['action', 'Action'], ['human', 'Human']]
+        .map(([k, l]) => `<span><i class="k-${k}"></i>${l}</span>`).join('')}</div></section>
+    <div class="columns"><section class="panel inset" id="wf-detail" aria-live="polite"><h2>Node details</h2>
+      <p class="muted">Select a node in the workflow to see what it does and how it is configured.</p></section>
     <section class="panel inset"><h2>Policy</h2>${facts([
       ['Grace period', `${esc(workflow.grace_seconds)} seconds`],
       ['Allowed actions', esc(workflow.allowed_actions.map(pretty).join(', ') || 'None')],
       ['Requires approval', esc(workflow.approval_required_for.map(pretty).join(', ') || 'None')],
       ['Recovery mode', chip(workflow.mock_actions_only ? 'Mock actions only' : 'Unknown', 'info')],
     ])}</section></div>`;
+}
+
+function showNode(id) {
+  const info = WF_INFO[id] && workflowData ? WF_INFO[id](workflowData) : null;
+  if (!info) return;
+  document.querySelectorAll('.wf-node').forEach(n => n.classList.toggle('selected', n.dataset.node === id));
+  document.querySelector('#wf-detail').innerHTML = `<h2>${esc(info[0])}</h2><p>${esc(info[1])}</p>
+    <p class="meta">${plural(workflowData.counts[id] || 0)} passed through this node.</p>`;
+}
+
+async function replayRun() {
+  const steps = workflowData?.last_run.path || [];
+  document.querySelectorAll('.wf-node, .wf-edge').forEach(n => n.classList.remove('active', 'done'));
+  for (let i = 0; i < steps.length; i++) {
+    const node = document.querySelector(`.wf-node[data-node="${steps[i]}"]`);
+    const edge = i ? document.querySelector(`.wf-edge[data-edge="${steps[i - 1]}-${steps[i]}"]`) : null;
+    edge?.classList.add('active');
+    node?.classList.add('active');
+    if (node && !document.querySelector('.wf-scroll').classList.contains('fit')) node.scrollIntoView({behavior: 'smooth', block: 'nearest', inline: 'center'});
+    showNode(steps[i]);
+    await new Promise(resolve => setTimeout(resolve, 750));
+    node?.classList.replace('active', 'done');
+    edge?.classList.replace('active', 'done');
+  }
 }
 
 function integrations(data) {
@@ -300,8 +394,9 @@ async function loadWorkspace(force = false) {
         <section class="panel inset"><h2>Integration health</h2>${health(data.integrations)}
           <a href="/dashboard/integrations">View integrations</a></section></div></div>`;
     } else {
-      const data = await api('/workspace');
-      if (path === '/dashboard/automations') html = automation(data);
+      const [data, wf] = await Promise.all([api('/workspace'),
+        path === '/dashboard/automations' ? api('/workflow') : null]);
+      if (path === '/dashboard/automations') html = automation(data, wf);
       if (path === '/dashboard/integrations') html = integrations(data);
       if (path === '/dashboard/demo') html = controls(data);
     }
@@ -319,8 +414,8 @@ async function loadWorkspace(force = false) {
       return;
     }
     failures++;
-    if (!lastRender) paint(view, `<section class="panel inset"><h1>${error.status === 404 ? 'Incident not found' : 'Workspace unavailable'}</h1>
-      <p class="muted">${esc(error.message)}</p><div class="button-row"><button class="button" data-do="retry">Retry</button>
+    if (!lastRender) paint(view, `<section class="panel inset"><h1>${error.status === 404 && path.startsWith('/dashboard/incidents/') ? 'Incident not found' : 'Workspace data unavailable'}</h1>
+      <p class="muted">${esc(error.message)}${error.status === 404 && !path.startsWith('/dashboard/incidents/') ? ' The backend may be an older version: close every Qubix window and run start-qubix.bat again.' : ''}</p><div class="button-row"><button class="button" data-do="retry">Retry</button>
       <a href="/dashboard/incidents">Open incidents</a></div></section>`, true);
     else notice(feedback, 'Could not refresh. Showing the last available data.', 'error');
   }
@@ -330,7 +425,7 @@ function schedule() {
   clearTimeout(pollTimer);
   if (document.hidden) return;
   const refresh = path === '/demo' && checkoutId ? loadCheckout :
-    currentSession.signedIn && ['/dashboard', '/dashboard/incidents'].some(route => path === route || path.startsWith('/dashboard/incidents/'))
+    currentSession.signedIn && ['/dashboard', '/dashboard/incidents', '/dashboard/automations'].some(route => path === route || path.startsWith('/dashboard/incidents/'))
       ? loadWorkspace : null;
   if (!refresh) return;
   pollTimer = setTimeout(async () => {
@@ -552,10 +647,21 @@ app.addEventListener('click', event => {
       schedule();
     },
     human: async () => { notice(output, ''); await ask('I would like human support.'); },
+    node: () => showNode(button.dataset.node),
+    replay: () => replayRun(),
+    fit: () => {
+      const fit = document.querySelector('.wf-scroll').classList.toggle('fit');
+      button.setAttribute('aria-pressed', String(fit));
+      button.textContent = fit ? 'Actual size' : 'Fit to screen';
+    },
   };
   if (commands[button.dataset.do]) void withButton(button, commands[button.dataset.do], output);
 });
 
+app.addEventListener('keydown', event => {
+  const node = event.target.closest?.('[data-do="node"]');
+  if (node && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); showNode(node.dataset.node); }
+});
 document.addEventListener('visibilitychange', schedule);
 if (path === '/') app.append(document.querySelector('#landing').content.cloneNode(true));
 else if (path === '/demo') {

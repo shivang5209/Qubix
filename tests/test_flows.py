@@ -334,3 +334,18 @@ def test_resolved_reply_formats_money_once(c):
                                                   "message": "where is my order?"}).json()
     assert "₹1,499.00" in r["reply"] and "1499.0" not in r["reply"]
     assert r["reply"].count(inc["transaction_ref"]) == 1
+
+
+def test_workflow_counts_and_last_run_path(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    c.post("/demo/scenarios/high_value_failure", headers=H)
+    detect(c)
+    waiting = [i for i in incidents(c) if i["state"] == "awaiting_approval"][0]
+    c.post(f"/incidents/{waiting['id']}/approve", json={"actor": "lead"}, headers=H)
+    w = c.get("/workflow", headers=H).json()
+    assert w["counts"]["check"] == 2 and w["counts"]["escalate"] == 1
+    assert w["counts"]["refund"] == 1 and w["counts"]["outcome"] == 1
+    assert w["config"]["grace_seconds"] > 0
+    assert w["last_run"]["incident_id"] == waiting["id"]
+    assert w["last_run"]["path"][-3:] == ["human", "refund", "outcome"]
+    assert c.get("/workflow").status_code == 401
