@@ -17,12 +17,15 @@ function createServer({
     '/index.html': 'index.html',
     '/styles.css': 'styles.css', '/app.js': 'app.js',
     '/saas.css': 'saas.css', '/saas.js': 'saas.js',
+    '/favicon.svg': 'favicon.svg', '/favicon.ico': 'favicon.ico', '/favicon-32.png': 'favicon-32.png',
+    '/apple-touch-icon.png': 'apple-touch-icon.png', '/icon-512.png': 'icon-512.png',
     '/downloads/qubix-sdk-0.1.0.tgz': 'downloads/qubix-sdk-0.1.0.tgz',
     '/downloads/qubix-sdk-0.1.0.zip': 'downloads/qubix-sdk-0.1.0.zip',
   }));
   const appRoute = /^\/(?:demo\/?|dashboard(?:\/(?:automations|integrations|demo|incidents(?:\/[a-zA-Z0-9_-]+)?))?\/?)?$/;
   const mime = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
-    '.js': 'text/javascript; charset=utf-8', '.tgz': 'application/gzip', '.zip': 'application/zip'};
+    '.js': 'text/javascript; charset=utf-8', '.tgz': 'application/gzip', '.zip': 'application/zip',
+    '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png'};
   const sessions = new Map();
   const sessionLife = 4 * 60 * 60 * 1000;
   const sessionCookie = 'qubix_operator=';

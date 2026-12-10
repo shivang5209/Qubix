@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from . import actions, config, detection, gateway, llm, mock_scenarios, storefront, support
@@ -281,6 +281,13 @@ def demo_reset(_t: str = Depends(tenant)):
 
 # Branded prototype can also run on the backend origin without a Node server.
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+@app.get("/favicon.svg", include_in_schema=False)
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def favicon(request: Request):
+    return FileResponse(FRONTEND / request.url.path.lstrip("/"))
 
 
 @app.get("/prototype/")
