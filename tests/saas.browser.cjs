@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
-const {mkdtempSync} = require('node:fs');
+const {mkdtempSync, readFileSync} = require('node:fs');
 const {tmpdir} = require('node:os');
 const {join} = require('node:path');
 const {chromium} = require('playwright');
@@ -77,6 +77,25 @@ async function runSaasBrowser() {
     await customer.getByRole('log').getByText('A mock refund was recorded. No money moved.').waitFor();
     await page.getByRole('link', {name: 'Integrations', exact: true}).click();
     await page.getByText('Not configured', {exact: true}).waitFor();
+    assert.equal((await customer.request.get(base + '/saas-api/analytics')).status(), 401);
+    await page.getByRole('link', {name: 'Analytics', exact: true}).click();
+    await page.getByRole('heading', {name: 'Daily activity', exact: true}).waitFor();
+    const today = await page.getByLabel('End date (UTC)').inputValue();
+    await page.getByLabel('Start date (UTC)').fill(today);
+    await page.getByRole('button', {name: 'Apply dates'}).click();
+    await page.getByRole('heading', {name: 'Daily activity', exact: true}).waitFor();
+    await page.locator('.q-analytics-table tbody tr').waitFor();
+    assert.equal(await page.locator('.q-analytics-table tbody tr').count(), 1);
+    const pendingDownload = page.waitForEvent('download');
+    await page.getByRole('button', {name: 'Download CSV'}).click();
+    const download = await pendingDownload;
+    const lines = readFileSync(await download.path(), 'utf8').trim().split(/\r?\n/);
+    const values = lines[1].split(',');
+    const dailyCells = await page.locator('.q-analytics-table tbody td').allTextContents();
+    assert.deepEqual(values.slice(0, 3), ['total', today, today]);
+    assert.deepEqual(values.slice(3, 8), dailyCells.slice(0, 5).map(text => text.trim()));
+    assert.equal(values[7], '1');
+
     await page.getByRole('link', {name: 'Overview', exact: true}).click();
     await page.getByRole('heading', {name: 'Recent incidents'}).waitFor();
     if (process.env.SA02_SCREENSHOT_DIR) {

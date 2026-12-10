@@ -6,7 +6,7 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => escapeMap[c
 const pretty = value => String(value ?? '').toLowerCase().replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
 const links = [
   ['/dashboard', 'Overview'], ['/dashboard/incidents', 'Incidents'],
-  ['/dashboard/automations', 'Automations'], ['/dashboard/integrations', 'Integrations'],
+  ['/dashboard/analytics', 'Analytics'], ['/dashboard/automations', 'Automations'], ['/dashboard/integrations', 'Integrations'],
 ];
 const labels = {
   detected: ['Investigating', 'info'], verification_pending: ['Verification pending', 'warning'],
@@ -44,7 +44,8 @@ const store = {
   get: (area, key) => { try { return window[area].getItem(key); } catch { return null; } },
   set: (area, key, value) => { try { value == null ? window[area].removeItem(key) : window[area].setItem(key, value); } catch {} },
 };
-const hosted = !['127.0.0.1', 'localhost'].includes(location.hostname);
+const hosted = !['127.0.0.1', 'localhost'].includes(location.hostname)
+  && !document.querySelector('meta[name="qubix-api"][content="same-origin"]');
 function serverOrigin(value) {
   try {
     const url = new URL(value);
@@ -71,7 +72,7 @@ let lastRender;
 let failures = 0;
 let workspaceRequest = 0;
 
-async function api(route, {method = 'GET', body} = {}) {
+async function api(route, {method = 'GET', body, download = false} = {}) {
   if (hosted && !apiBase) throw Object.assign(new Error('No Qubix server is connected.'), {status: 0});
   const headers = body ? {'Content-Type': 'application/json'} : {};
   if (hosted) {
@@ -90,6 +91,7 @@ async function api(route, {method = 'GET', body} = {}) {
     if (!hosted) throw error;
     throw new Error(`Cannot reach the Qubix server at ${apiBase}. Is start-qubix-public.bat still running on the host laptop?`);
   }
+  if (download && result.ok) return result.blob();
   let data;
   try { data = await result.json(); } catch { data = {}; }
   if (!result.ok) {
@@ -413,6 +415,56 @@ function controls(data) {
     </form></div>`;
 }
 
+
+const analyticsColumns = [
+  ['audit_events', 'Audit events'], ['detected', 'Detected'], ['escalated', 'Escalated'],
+  ['resolved', 'Resolved'], ['verified_mock_refunds', 'Verified mock refunds'],
+];
+const resolutionTime = seconds => seconds == null ? 'Unavailable' :
+  new Intl.NumberFormat(undefined, {
+    style: 'unit', unit: seconds < 60 ? 'second' : 'minute', maximumFractionDigits: 1,
+  }).format(seconds < 60 ? seconds : seconds / 60);
+
+function analyticsFilter(start, end) {
+  return `<form action="/dashboard/analytics" class="button-row" aria-label="Analytics dates">
+    <label>Start date (UTC)<input type="date" name="start" value="${esc(start)}" required></label>
+    <label>End date (UTC)<input type="date" name="end" value="${esc(end)}" required></label>
+    <button class="button primary">Apply dates</button>
+  </form>`;
+}
+
+function auditAnalytics(report) {
+  const {totals, daily, start, end} = report;
+  const peak = Math.max(1, ...daily.map(row => row.audit_events));
+  const cards = analyticsColumns.map(([key, label]) =>
+    `<div class="panel inset"><span class="muted">${esc(label)}</span><h2>${esc(totals[key])}</h2></div>`).join('');
+  return head('Analytics', 'Audit activity and incident outcomes in UTC.') + `
+    <div class="stack">
+      <section class="panel inset">
+        ${analyticsFilter(start, end)}
+        <button class="button" data-do="export-analytics" data-start="${esc(start)}" data-end="${esc(end)}">Download CSV</button>
+      </section>
+      ${totals.audit_events === 0 ? '<p class="notice">No audit activity in this date range.</p>' : ''}
+      <div class="q-analytics-cards">${cards}<div class="panel inset">
+        <span class="muted">Median time to resolution</span>
+        <h2>${esc(resolutionTime(totals.median_resolution_seconds))}</h2>
+        <p class="muted">Based on ${esc(totals.resolution_samples)} completed cases with valid timestamps.</p>
+      </div></div>
+      <section class="panel inset">
+        <h2>Daily activity</h2>
+        <p class="muted">Incident outcomes count once per case. Refunds shown here are simulated.</p>
+        <div class="q-analytics-table"><table class="table">
+          <thead><tr><th scope="col">Date (UTC)</th>${analyticsColumns.map(([, label]) =>
+            `<th scope="col">${esc(label)}</th>`).join('')}<th scope="col">Median resolution</th></tr></thead>
+          <tbody>${daily.map(row => `<tr><th scope="row">${esc(row.date)}</th>
+            <td>${esc(row.audit_events)} <meter aria-label="Daily audit activity" min="0" max="${peak}" value="${row.audit_events}"></meter></td>
+            ${analyticsColumns.slice(1).map(([key]) => `<td>${esc(row[key])}</td>`).join('')}
+            <td>${esc(resolutionTime(row.median_resolution_seconds))}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </section>
+    </div>`;
+}
+
 function paint(element, html, force) {
   if (html === lastRender) return;
   if (!force && element.contains(document.activeElement)) return;
@@ -439,6 +491,10 @@ async function loadWorkspace(force = false) {
         rows = rows.filter(row => ['awaiting_approval', 'escalated', 'action_executed'].includes(row.state));
       }
       html = head('Incidents', 'Search and review recorded cases.') + queue(rows, Boolean(filters.size || params.get('group')), true);
+    } else if (path === '/dashboard/analytics') {
+      const filters = new URLSearchParams();
+      for (const key of ['start', 'end']) if (params.has(key)) filters.set(key, params.get(key));
+      html = auditAnalytics(await api('/analytics?' + filters));
     } else if (path === '/dashboard') {
       const [data, rows] = await Promise.all([api('/workspace'), api('/incidents')]);
       html = head('Overview', 'Monitor and review customer-impacting incidents.', '<a class="button primary" href="/demo">Open demo</a>') +
@@ -467,6 +523,11 @@ async function loadWorkspace(force = false) {
       return;
     }
     failures++;
+    if (path === '/dashboard/analytics' && error.status === 422) {
+      paint(view, head('Analytics', error.message)
+        + analyticsFilter(params.get('start'), params.get('end')), true);
+      return;
+    }
     if (!lastRender) paint(view, `<section class="panel inset"><h1>${error.status === 404 && path.startsWith('/dashboard/incidents/') ? 'Incident not found' : 'Workspace data unavailable'}</h1>
       <p class="muted">${esc(error.message)}${error.status === 404 && !path.startsWith('/dashboard/incidents/') ? ' The backend may be an older version: close every Qubix window and run start-qubix.bat again.' : ''}</p><div class="button-row"><button class="button" data-do="retry">Retry</button>
       <a href="/dashboard/incidents">Open incidents</a></div></section>`, true);
@@ -688,6 +749,18 @@ app.addEventListener('click', event => {
       location.reload();
     },
     retry: async () => { if (path === '/demo') await loadCustomer(); else await loadWorkspace(true); schedule(); },
+    'export-analytics': async () => {
+      const query = new URLSearchParams({start: button.dataset.start, end: button.dataset.end});
+      const file = await api('/analytics/export.csv?' + query, {download: true});
+      const url = URL.createObjectURL(file);
+      const download = document.createElement('a');
+      download.href = url;
+      download.download = 'qubix-audit-analytics.csv';
+      document.body.append(download);
+      download.click();
+      download.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
     copy: async () => {
       await navigator.clipboard.writeText(document.querySelector('#endpoint-example').textContent);
       notice(output, 'Endpoint example copied.', 'success');

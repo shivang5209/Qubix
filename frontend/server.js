@@ -22,7 +22,7 @@ function createServer({
     '/downloads/qubix-sdk-0.1.0.tgz': 'downloads/qubix-sdk-0.1.0.tgz',
     '/downloads/qubix-sdk-0.1.0.zip': 'downloads/qubix-sdk-0.1.0.zip',
   }));
-  const appRoute = /^\/(?:demo\/?|dashboard(?:\/(?:automations|integrations|demo|incidents(?:\/[a-zA-Z0-9_-]+)?))?\/?)?$/;
+  const appRoute = /^\/(?:demo\/?|dashboard(?:\/(?:automations|integrations|analytics|demo|incidents(?:\/[a-zA-Z0-9_-]+)?))?\/?)?$/;
   const mime = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8', '.tgz': 'application/gzip', '.zip': 'application/zip',
     '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.png': 'image/png'};
@@ -31,7 +31,7 @@ function createServer({
   const sessionCookie = 'qubix_operator=';
   const checkoutCookie = 'qubix_checkout=';
   const cookieFlags = '; Path=/; HttpOnly; SameSite=Strict' + (secureCookies ? '; Secure' : '');
-  const allowedOperatorReads = /^(?:\/workspace|\/workflow|\/incidents(?:\/[a-zA-Z0-9_-]+)?)$/;
+  const allowedOperatorReads = /^(?:\/workspace|\/workflow|\/analytics(?:\/export\.csv)?|\/incidents(?:\/[a-zA-Z0-9_-]+)?)$/;
   const allowedOperatorWrites = /^\/incidents\/[a-zA-Z0-9_-]+\/(?:approve|escalate)$/;
   const customerCheckout = /^\/storefront\/checkouts\/[a-zA-Z0-9_-]+$/;
   function json(response, status, payload, headers = {}) {
@@ -178,7 +178,10 @@ function createServer({
       if (error) { response.writeHead(404).end('Not found'); return; }
       const download = file.startsWith('downloads/') ? {'Content-Disposition': `attachment; filename="${path.basename(file)}"`} : {};
       response.writeHead(200, {'Content-Type': mime[path.extname(file)], 'Cache-Control': 'no-cache', ...download});
-      response.end(content);
+      const html = file === 'saas.html'
+        ? content.toString('utf8').replace('<head>', '<head><meta name="qubix-api" content="same-origin">')
+        : content;
+      response.end(html);
     });
   });
 }

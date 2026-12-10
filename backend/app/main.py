@@ -2,13 +2,13 @@
 import asyncio
 import json
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 
-from . import actions, config, detection, gateway, insights, llm, mock_scenarios, storefront, support
+from . import actions, analytics, config, detection, gateway, insights, llm, mock_scenarios, storefront, support
 from . import state_machine as sm
 from .db import connect, init_db, reset_db, row_to_incident
 from .ingest import ingest_event
@@ -44,6 +44,30 @@ def tenant(x_api_key: str | None = Header(None)) -> str:
     if not tenant_id:
         raise HTTPException(401, "missing or invalid X-API-Key")
     return tenant_id
+
+
+@app.get("/analytics")
+def analytics_summary(response: Response, start: date | None = None, end: date | None = None,
+                      tenant_id: str = Depends(tenant)):
+    response.headers["Cache-Control"] = "no-store"
+    return _analytics_report(tenant_id, start, end)
+
+
+@app.get("/analytics/export.csv")
+def analytics_export(start: date | None = None, end: date | None = None,
+                     tenant_id: str = Depends(tenant)):
+    report = _analytics_report(tenant_id, start, end)
+    return Response(analytics.report_csv(report), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="qubix-audit-analytics.csv"',
+                             "Cache-Control": "no-store"})
+
+
+def _analytics_report(tenant_id: str, start: date | None, end: date | None) -> dict:
+    try:
+        start, end = analytics.report_window(start, end)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return analytics.audit_report(tenant_id, start, end)
 
 
 @app.get("/health")
