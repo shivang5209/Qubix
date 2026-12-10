@@ -31,6 +31,10 @@ Customers see a *symptom* (money deducted, order missing). The company's systems
 
 ## Quick start
 
+**Windows, one click:** double-click `start-qubix.bat` (needs Python 3.10+ and Node.js). It starts the backend and the web app and opens **http://127.0.0.1:3000**. Sign in to the dashboard with the demo operator key `demo-key-123`.
+
+**Manual setup:**
+
 ```bash
 git clone https://github.com/shivang5209/Qubix.git && cd Qubix
 python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
