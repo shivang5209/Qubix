@@ -56,6 +56,7 @@ class EventAck(BaseModel):
 class ActorIn(BaseModel):
     actor: str = Field("support_lead@demo_shop", examples=["support_lead@demo_shop"])
     note: Optional[str] = None
+    proposal_version: int | None = Field(default=None, ge=1)
 
 
 class ChatTurn(BaseModel):

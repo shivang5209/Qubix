@@ -156,14 +156,19 @@ def get_incident(inc_id: str) -> dict | None:
 
 def _set_state(inc_id: str, new_state: str, actor: str, detail: dict | None = None, outcome: dict | None = None) -> None:
     with connect() as conn:
-        current = conn.execute("SELECT state FROM incidents WHERE id=?", (inc_id,)).fetchone()["state"]
-        sm.check(current, new_state)
-        if outcome is not None:
-            conn.execute("UPDATE incidents SET state=?, outcome=?, updated_at=? WHERE id=?",
-                         (new_state, json.dumps(outcome), now_iso(), inc_id))
-        else:
-            conn.execute("UPDATE incidents SET state=?, updated_at=? WHERE id=?", (new_state, now_iso(), inc_id))
-        audit(conn, inc_id, actor, f"state:{current}->{new_state}", detail)
+        conn.execute("BEGIN IMMEDIATE")
+        transition(conn, inc_id, new_state, actor, detail, outcome)
+
+
+def transition(conn, inc_id: str, new_state: str, actor: str, detail=None, outcome=None) -> None:
+    current = conn.execute("SELECT state FROM incidents WHERE id=?", (inc_id,)).fetchone()["state"]
+    sm.check(current, new_state)
+    if outcome is not None:
+        conn.execute("UPDATE incidents SET state=?, outcome=?, updated_at=? WHERE id=?",
+                     (new_state, json.dumps(outcome), now_iso(), inc_id))
+    else:
+        conn.execute("UPDATE incidents SET state=?, updated_at=? WHERE id=?", (new_state, now_iso(), inc_id))
+    audit(conn, inc_id, actor, f"state:{current}->{new_state}", detail)
 
 
 set_state = _set_state

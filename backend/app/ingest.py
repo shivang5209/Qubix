@@ -13,21 +13,26 @@ from .schemas import EventIn
 def ingest_event(event: EventIn) -> str:
     """Returns 'accepted' or 'duplicate_ignored'."""
     with connect() as conn:
-        try:
-            conn.execute(
-                "INSERT INTO events (event_id, tenant_id, event_type, correlation_id, occurred_at, received_at, payload)"
-                " VALUES (?,?,?,?,?,?,?)",
-                (event.event_id, event.tenant_id, event.event_type, event.correlation_id,
-                 event.occurred_at, now_iso(), event.model_dump_json()),
-            )
-        except sqlite3.IntegrityError:
-            audit(conn, None, "ingest", "duplicate_event_ignored", {"event_id": event.event_id})
-            return "duplicate_ignored"
+        return apply_event(conn, event)
 
-        if event.event_type.startswith("payment."):
-            _apply_payment(conn, event)
-        elif event.event_type == "order.created":
-            _apply_order(conn, event)
+
+def apply_event(conn: sqlite3.Connection, event: EventIn) -> str:
+    """Apply an event inside the caller's transaction."""
+    try:
+        conn.execute(
+            "INSERT INTO events (event_id, tenant_id, event_type, correlation_id, occurred_at, received_at, payload)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (event.event_id, event.tenant_id, event.event_type, event.correlation_id,
+             event.occurred_at, now_iso(), event.model_dump_json()),
+        )
+    except sqlite3.IntegrityError:
+        audit(conn, None, "ingest", "duplicate_event_ignored", {"event_id": event.event_id})
+        return "duplicate_ignored"
+
+    if event.event_type.startswith("payment."):
+        _apply_payment(conn, event)
+    elif event.event_type == "order.created":
+        _apply_order(conn, event)
     return "accepted"
 
 

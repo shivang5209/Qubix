@@ -1,58 +1,66 @@
-# Qubix Prototype 1
+# Qubix SaaS frontend
 
-The original Qubix design now connects to the FastAPI MVP.
+The Node server serves the landing page at `/`, the operator workspace at
+`/dashboard`, and the customer storefront at `/demo`. The workspace links
+to incidents, automations, integrations, and protected demo controls.
 
-## Start on Windows
+## Start the connected demo
 
-Terminal 1, from the repository root:
+Start FastAPI and Node in separate terminals from the repository root. Use
+independent values for the operator and demo-admin keys, and use the same
+values in both terminals.
+
+Backend terminal:
+
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
+$env:SA02_DEMO_KEY = '<operator-key>'
+$env:SA02_STOREFRONT_ADMIN_KEY = '<demo-admin-key>'
+$env:APP_ENV = 'demo'
+$env:SA02_STOREFRONT_DEMO_ENABLED = 'true'
+python -m pip install -r requirements.txt
+python -m uvicorn backend.app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Terminal 2:
+Frontend terminal:
+
 ```powershell
-cd frontend
-npm ci
-npm start
+$env:SA02_DEMO_KEY = '<operator-key>'
+$env:SA02_STOREFRONT_ADMIN_KEY = '<demo-admin-key>'
+npm --prefix frontend start
 ```
 
-Open http://127.0.0.1:3000. Alternatively, FastAPI alone serves this UI at
-http://127.0.0.1:8000/prototype/ (keep the trailing slash).
-The original incident console remains at http://127.0.0.1:8000/.
+Open http://127.0.0.1:3000 and use the operator key at the dashboard sign-in
+screen. In **Demo controls**, select **Skip merchant order creation**, then
+open the customer demo and simulate a checkout. After the grace period,
+review the incident in the dashboard and ask customer support for its status.
 
-The Node server proxies /api/* to http://127.0.0.1:8000, so there is no browser CORS setup.
-Override BACKEND_URL and PORT in the Node process environment if necessary.
-The backend-only prototype uses same-origin API routes directly.
-The default demo key is demo-key-123; a custom demo key can be passed as ?key=...
-This is a local mock demonstration, not production authentication.
+The frontend listens on loopback. The same-origin proxy keeps operator and
+checkout credentials behind HTTP-only cookies. Set
+`SA02_SECURE_COOKIES=true` when serving through HTTPS. This shared-key
+operator session is for a controlled demo. A shared deployment needs its
+own operator identity and access controls.
 
-## Working features
+The [backend contract](../docs/10_SAAS_BACKEND.md) describes the incident,
+checkout, and support endpoints. Payment and recovery use the labeled
+simulation. Razorpay Test Mode and LangGraph remain pending. Override
+`BACKEND_URL` and `PORT` in the frontend environment if needed. There is
+no frontend build step.
 
-- Conversations: customer reference, free text, quick order/refund/human requests, real backend replies, case IDs and states.
-- Incidents: mock scenarios, grace-period fast-forward, provider outage/recovery, incident evidence, actual analysis engine/fallback, policy sources, approval, escalation and audit.
-- Overview: counts derived from the current backend incident list.
-- Reset clears incidents and chat; request failures appear in a visible status region.
+## Earlier prototype
 
-All payment/provider/refund actions are mocked. No real money moves. Rules are the default analysis engine; configuring an LLM does not guarantee it was used.
-Firebase is not needed or loaded. Account authentication, a workflow editor, external notifications and production analytics are outside this prototype.
-
-## Demo
-
-1. Incidents tab: select missing-order scenario, Simulate event, then Fast-forward & detect.
-2. Open the incident. Review evidence/policy and approve a mock refund.
-3. Conversations tab: use the default customer reference and Track an order. The reply should reference the resolved case.
-4. Reset. Create another missing-order incident. Request human support in chat and see the case escalate.
-5. Overview tab: inspect the counts. Reset clears them.
-6. Optional: high-value failure escalates; provider outage parks verification until restoration and another detection run.
+The earlier operator and conversation demo is at http://127.0.0.1:3000/index.html
+and http://127.0.0.1:8000/prototype/. FastAPI serves the original incident
+console at http://127.0.0.1:8000/. Keep the backend and legacy prototype on a
+trusted local network.
 
 ## Checks
 
-From repository root:
+From the repository root:
+
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
+python -m pytest -q
 node --test tests/frontend.test.cjs tests/prototype.test.cjs
 ```
 
-CI also installs Playwright/Chromium and runs tests/prototype.browser.cjs against both real servers.
-Browser test screenshots are uploaded as a workflow artifact.
+GitHub CI installs Playwright and Chromium, then runs
+`node tests/prototype.browser.cjs` to check both frontends against FastAPI.

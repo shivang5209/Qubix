@@ -35,6 +35,13 @@ DETECTION_INTERVAL_SECONDS = float(os.environ.get("SA02_DETECTION_INTERVAL", "5"
 # Optional LLM settings live in backend/app/llm.py (Ollama, OpenAI-compatible, Anthropic).
 # Without a key the app uses its deterministic rules engine.
 
+APP_ENV = os.environ.get("APP_ENV", "development")
+STOREFRONT_DEMO_ENABLED = (
+    APP_ENV in {"development", "test", "demo"}
+    and os.environ.get("SA02_STOREFRONT_DEMO_ENABLED") == "true"
+)
+STOREFRONT_ADMIN_KEY = os.environ.get("SA02_STOREFRONT_ADMIN_KEY")
+
 TENANTS: dict[str, dict] = {
     "demo_shop": {
         "name": "Demo Shop",
