@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 
-from . import actions, config, detection, gateway, mock_scenarios, support
+from . import actions, config, detection, gateway, llm, mock_scenarios, support
 from .db import connect, init_db, reset_db, row_to_incident
 from .ingest import ingest_event
 from .schemas import ActorIn, EventAck, EventIn, SupportQueryIn
@@ -47,7 +47,8 @@ def tenant(x_api_key: str | None = Header(None)) -> str:
 @app.get("/health")
 def health():
     return {"status": "ok", "gateway_reachable": gateway.is_reachable(),
-            "configured_agent_engine": "llm" if config.LLM_API_KEY else "rules",
+            "configured_agent_engine": "llm" if llm.enabled() else "rules",
+            "llm": llm.status(),
             "analysis_status": "See each incident for its actual engine and fallback status."}
 
 
@@ -115,7 +116,8 @@ def escalate(inc_id: str, body: ActorIn, tenant_id: str = Depends(tenant)):
 # ---- Customer support (SA02 chatbot path) --------------------------------------
 @app.post("/support/query")
 def support_query(body: SupportQueryIn, tenant_id: str = Depends(tenant)):
-    return support.handle_query(tenant_id, body.customer_ref, body.message)
+    return support.handle_query(tenant_id, body.customer_ref, body.message,
+                                [t.model_dump() for t in body.history])
 
 
 # ---- Demo controls (MOCK; would not exist in production) -----------------------

@@ -4,9 +4,10 @@ Understand query -> find existing case for this customer -> answer from case + k
 base -> if nothing is known, open a CUSTOMER_REPORTED case and escalate to a human.
 """
 import json
+import logging
 import uuid
 
-from . import knowledge
+from . import knowledge, llm
 from . import state_machine as sm
 from .db import audit, connect, now_iso, row_to_incident
 
@@ -35,7 +36,7 @@ def classify(message: str) -> str:
     return "general"
 
 
-def handle_query(tenant_id: str, customer_ref: str, message: str) -> dict:
+def _rules_answer(tenant_id: str, customer_ref: str, message: str) -> dict:
     intent = classify(message)
     kb = knowledge.search(message, k=2)
     with connect() as conn:
@@ -97,3 +98,65 @@ def handle_query(tenant_id: str, customer_ref: str, message: str) -> dict:
     answer = kb[0]["text"] if kb else "Could you tell me a bit more about the problem with your order or payment?"
     return {"reply": answer, "intent": intent, "case_id": None, "case_state": None,
             "proactively_detected": False, "kb_sources": kb}
+
+
+# ---- Optional AI reply layer --------------------------------------------------------------
+logger = logging.getLogger(__name__)
+
+SYSTEM_PROMPT = """You are Qubix Assistant, the customer-support chat for Demo Shop.
+Write the reply to the customer using ONLY the FACTS provided.
+Rules:
+- Never invent or change amounts, references, refund IDs, dates or timelines. Use only those in FACTS.
+- Never promise a refund or any action that FACTS do not already state. You cannot perform actions yourself.
+- Never ask for card numbers, CVV, OTPs, passwords or bank details.
+- If FACTS do not answer the question, say so briefly and ask one short clarifying question,
+  or, if case_state is "escalated", say a person from the team will review it.
+- If the case was detected automatically, you may say we noticed the problem before they contacted us.
+- Be warm and direct. Reply in the customer's language. At most 3 short sentences. Plain text, no markdown."""
+
+
+def handle_query(tenant_id: str, customer_ref: str, message: str, history: list[dict] | None = None) -> dict:
+    """Rules decide what happens (case lookup, escalation). The optional LLM only words the reply."""
+    result = _rules_answer(tenant_id, customer_ref, message)
+    result["engine"] = "rules"
+    if not llm.enabled():
+        return result
+    facts = _facts(tenant_id, result)
+    try:
+        convo = [{"role": t["role"], "content": t["content"][:1000]} for t in (history or [])[-6:]]
+        convo.append({"role": "user", "content": f"FACTS:\n{facts}\n\nCUSTOMER MESSAGE:\n{message}"})
+        reply = llm.chat(convo, system=SYSTEM_PROMPT, max_tokens=600).strip()
+        if not reply or len(reply) > 900:
+            raise llm.LLMError("reply empty or too long")
+        bad = llm.ungrounded_tokens(reply, facts + " " + message)
+        if bad:
+            raise llm.LLMError("reply mentioned details not in the facts")
+        result.update({"reply": reply, "engine": "llm", "model": llm.status()["model"], "fallback_used": False})
+    except Exception as exc:
+        logger.warning("AI chat reply failed (%s); using rules reply", type(exc).__name__)
+        result.update({"fallback_used": True,
+                       "fallback_reason": "AI reply unavailable or failed a safety check; the standard reply was used."})
+    return result
+
+
+def _facts(tenant_id: str, result: dict) -> str:
+    facts = {
+        "intent": result.get("intent"),
+        "case_id": result.get("case_id"),
+        "case_state": result.get("case_state"),
+        "case_state_meaning": STATE_TEXT.get(result.get("case_state")),
+        "detected_before_customer_contacted_us": result.get("proactively_detected"),
+        "standard_reply": result.get("reply"),
+        "knowledge_base": [f'{h["section"]}: {h["text"]}' for h in result.get("kb_sources") or []],
+    }
+    if result.get("case_id"):
+        with connect() as conn:
+            row = conn.execute("SELECT * FROM incidents WHERE id=? AND tenant_id=?",
+                               (result["case_id"], tenant_id)).fetchone()
+        if row:
+            inc = row_to_incident(row)
+            facts.update({"issue_type": inc["type"], "transaction_ref": inc.get("transaction_ref"),
+                          "amount": inc.get("amount"), "currency": (inc.get("evidence") or {}).get("currency"),
+                          "outcome": inc.get("outcome")})
+    facts["note"] = "Demo system: payments and refunds are simulated; no real money moves."
+    return json.dumps(facts, ensure_ascii=False, default=str)

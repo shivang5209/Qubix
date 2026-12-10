@@ -25,6 +25,8 @@ sys.path.insert(0, str(ROOT))
 os.environ["SA02_DB"] = os.path.join(tempfile.mkdtemp(), "eval.db")
 os.environ["SA02_DETECTION_INTERVAL"] = "0"
 os.environ.pop("ANTHROPIC_API_KEY", None)
+os.environ["SA02_SKIP_DOTENV"] = "1"
+os.environ["SA02_LLM_PROVIDER"] = "none"
 
 from fastapi.testclient import TestClient  # noqa: E402
 

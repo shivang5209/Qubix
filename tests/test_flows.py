@@ -5,6 +5,8 @@ import tempfile
 os.environ["SA02_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["SA02_DETECTION_INTERVAL"] = "0"   # no background loop in tests
 os.environ.pop("ANTHROPIC_API_KEY", None)      # deterministic rules engine
+os.environ["SA02_SKIP_DOTENV"] = "1"           # never read a developer's .env in tests
+os.environ["SA02_LLM_PROVIDER"] = "none"
 
 import pytest
 from fastapi.testclient import TestClient
@@ -223,8 +225,8 @@ def test_human_request_after_resolution_opens_new_handoff(c):
 
 
 def test_llm_failure_is_visible_without_leaking_error(c, monkeypatch):
-    from backend.app import agent, config
-    monkeypatch.setattr(config, "LLM_API_KEY", "test-only")
+    from backend.app import agent, llm
+    monkeypatch.setattr(llm, "enabled", lambda: True)  # AI mode on, without a real key
     def fail(*args):
         raise RuntimeError("private-provider-error")
     monkeypatch.setattr(agent, "_llm", fail)
@@ -242,8 +244,8 @@ def test_llm_failure_is_visible_without_leaking_error(c, monkeypatch):
 
 
 def test_successful_llm_analysis_reports_actual_engine(c, monkeypatch):
-    from backend.app import agent, config
-    monkeypatch.setattr(config, "LLM_API_KEY", "test-only")
+    from backend.app import agent, llm
+    monkeypatch.setattr(llm, "enabled", lambda: True)  # AI mode on, without a real key
     monkeypatch.setattr(agent, "_llm", lambda *args: {
         "explanation": "A policy-grounded explanation.",
         "recommended_action": "mock_refund", "confidence": 0.8, "engine": "llm"})

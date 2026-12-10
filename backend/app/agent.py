@@ -11,7 +11,7 @@ Two modes:
 import json
 import logging
 
-from . import config, knowledge
+from . import knowledge, llm
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ def analyze(incident: dict, tenant_cfg: dict) -> dict:
     kb_hits = knowledge.search(INCIDENT_QUERIES.get(incident["type"], incident["type"]), k=2)
     result = _rules(incident, kb_hits)
     result["fallback_used"] = False
-    if config.LLM_API_KEY:
+    if llm.enabled():
         try:
             result.update(_llm(incident, kb_hits, tenant_cfg))
         except Exception as exc:
@@ -75,20 +75,16 @@ def _rules(incident: dict, kb_hits: list[dict]) -> dict:
 
 def _llm(incident: dict, kb_hits: list[dict], tenant_cfg: dict) -> dict:
     """Optional provider call; analyze handles failures and records fallback."""
-    import anthropic  # optional dependency
-
     allowed = tenant_cfg["allowed_actions"] + ["escalate"]
+    system = ("You are a customer-support incident analyst. Use ONLY the evidence and policy given. "
+              "Reply with a single JSON object and nothing else.")
     prompt = (
-        "You are a customer-support incident analyst. Use ONLY the evidence and policy below.\n"
         f"Evidence: {json.dumps({k: incident.get(k) for k in ('type', 'transaction_ref', 'order_ref', 'amount', 'evidence')})}\n"
         f"Policy: {json.dumps(kb_hits)}\n"
-        f"Reply with JSON only: {{\"explanation\": str (max 3 sentences), "
+        f"Return JSON: {{\"explanation\": string (max 3 sentences), "
         f"\"recommended_action\": one of {allowed}, \"confidence\": number 0-1}}"
     )
-    client = anthropic.Anthropic(api_key=config.LLM_API_KEY)
-    msg = client.messages.create(model=config.LLM_MODEL, max_tokens=300,
-                                 messages=[{"role": "user", "content": prompt}])
-    data = json.loads(msg.content[0].text)
+    data = llm.extract_json(llm.chat([{"role": "user", "content": prompt}], system=system, json_mode=True))
     if data.get("recommended_action") not in allowed:
         raise ValueError("unsupported recommended action")
     return {
@@ -96,4 +92,5 @@ def _llm(incident: dict, kb_hits: list[dict], tenant_cfg: dict) -> dict:
         "recommended_action": data["recommended_action"],
         "confidence": max(0.0, min(1.0, float(data["confidence"]))),
         "engine": "llm",
+        "model": llm.status()["model"],
     }

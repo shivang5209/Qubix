@@ -7,15 +7,33 @@ import os
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = BASE_DIR.parent
+
+
+def _load_dotenv(path: Path) -> None:
+    """Minimal .env loader (KEY=value lines). Real environment variables always win.
+
+    Set SA02_SKIP_DOTENV=1 to ignore .env (tests and the evaluation script do this).
+    """
+    if os.environ.get("SA02_SKIP_DOTENV") == "1" or not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv(REPO_DIR / ".env")
 DB_PATH = os.environ.get("SA02_DB", str(BASE_DIR / "sa02.db"))
 KNOWLEDGE_DIR = BASE_DIR / "knowledge"
 
 # How often the background reconciler runs (seconds). 0 disables it.
 DETECTION_INTERVAL_SECONDS = float(os.environ.get("SA02_DETECTION_INTERVAL", "5"))
 
-# Optional LLM. Without a key the agent uses deterministic, rule-based explanations.
-LLM_API_KEY = os.environ.get("ANTHROPIC_API_KEY")
-LLM_MODEL = os.environ.get("SA02_LLM_MODEL", "claude-haiku-5-5")
+# Optional LLM settings live in backend/app/llm.py (Ollama, OpenAI-compatible, Anthropic).
+# Without a key the app uses its deterministic rules engine.
 
 TENANTS: dict[str, dict] = {
     "demo_shop": {

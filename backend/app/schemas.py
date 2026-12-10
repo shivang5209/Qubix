@@ -58,6 +58,13 @@ class ActorIn(BaseModel):
     note: Optional[str] = None
 
 
+class ChatTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., max_length=2000)
+
+
 class SupportQueryIn(BaseModel):
     customer_ref: str = Field(..., examples=["cust_demo_789"])
-    message: str = Field(..., min_length=2, examples=["My money was deducted, where is my order?"])
+    message: str = Field(..., min_length=1, max_length=2000, examples=["My money was deducted, where is my order?"])
+    # Optional recent conversation, used only by the optional AI reply mode for context.
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
