@@ -1,5 +1,6 @@
 """SQLite storage for the prototype. Swap for Postgres + a durable queue in production."""
 import json
+import logging
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -71,6 +72,7 @@ CREATE TABLE IF NOT EXISTS actions (
 CREATE TABLE IF NOT EXISTS audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     incident_id TEXT,
+    tenant_id TEXT,
     actor TEXT NOT NULL,
     step TEXT NOT NULL,
     detail TEXT,
@@ -114,6 +116,23 @@ def connect():
 def init_db() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        conn.execute("BEGIN IMMEDIATE")
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(audit_log)")}
+        if "tenant_id" not in columns:
+            conn.execute("ALTER TABLE audit_log ADD COLUMN tenant_id TEXT")
+        conn.execute("""
+            UPDATE audit_log SET tenant_id = (
+                SELECT i.tenant_id FROM incidents i WHERE i.id = audit_log.incident_id
+            )
+            WHERE tenant_id IS NULL
+              AND EXISTS (SELECT 1 FROM incidents i WHERE i.id = audit_log.incident_id)
+        """)
+        conn.execute("CREATE INDEX IF NOT EXISTS audit_log_tenant_ts ON audit_log(tenant_id, julianday(ts))")
+        unassigned = conn.execute("SELECT COUNT(*) FROM audit_log WHERE tenant_id IS NULL").fetchone()[0]
+        if unassigned:
+            logging.getLogger(__name__).warning(
+                "%d audit rows have no known tenant and are excluded from tenant reports", unassigned
+            )
 
 
 def reset_db() -> None:
@@ -122,12 +141,16 @@ def reset_db() -> None:
             conn.execute(f"DELETE FROM {table}")
 
 
-def audit(conn, incident_id: str | None, actor: str, step: str, detail: dict | str | None = None) -> None:
+def audit(conn, incident_id: str | None, actor: str, step: str,
+          detail: dict | str | None = None, *, tenant_id: str | None = None) -> None:
+    if incident_id is not None:
+        incident = conn.execute("SELECT tenant_id FROM incidents WHERE id = ?", (incident_id,)).fetchone()
+        tenant_id = incident["tenant_id"] if incident else None
     if isinstance(detail, dict):
         detail = json.dumps(detail)
     conn.execute(
-        "INSERT INTO audit_log (incident_id, actor, step, detail, ts) VALUES (?,?,?,?,?)",
-        (incident_id, actor, step, detail, now_iso()),
+        "INSERT INTO audit_log (incident_id, tenant_id, actor, step, detail, ts) VALUES (?,?,?,?,?,?)",
+        (incident_id, tenant_id, actor, step, detail, now_iso()),
     )
 
 

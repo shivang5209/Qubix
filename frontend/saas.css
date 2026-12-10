@@ -281,3 +281,8 @@ dialog p, dialog label { margin-top: 8px; }
 .ai-tips li { position: relative; padding-left: 22px; color: var(--muted-foreground); font-size: .93rem; }
 .ai-tips li::before { content: "→"; position: absolute; left: 0; color: #7c3aed; font-weight: 700; }
 .detail-columns { margin-top: 16px; }
+
+.q-analytics-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px}
+.q-analytics-table{overflow-x:auto}
+.q-analytics-table th,.q-analytics-table td{text-align:left;padding:8px;white-space:nowrap}
+.q-analytics-table meter{width:5rem;accent-color:#a69aff}

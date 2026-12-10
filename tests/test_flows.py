@@ -349,3 +349,99 @@ def test_workflow_counts_and_last_run_path(c):
     assert w["last_run"]["incident_id"] == waiting["id"]
     assert w["last_run"]["path"][-3:] == ["human", "refund", "outcome"]
     assert c.get("/workflow").status_code == 401
+
+
+def test_audit_analytics_reports_tenant_outcomes_and_csv(c):
+    import csv
+    from datetime import datetime, timedelta, timezone
+    from io import StringIO
+    from backend.app.db import audit, connect
+
+    today = datetime.now(timezone.utc).date()
+    yesterday = today - timedelta(days=1)
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [incident] = incidents(c)
+    inc_id = incident["id"]
+    with connect() as conn:
+        conn.execute("UPDATE incidents SET created_at=? WHERE id=?",
+                     (f"{yesterday}T23:59:00+00:00", inc_id))
+        audit(conn, inc_id, "operator", "approval_granted")
+        audit(conn, None, "ingest", "duplicate_event_ignored", tenant_id="demo_shop")
+        audit(conn, None, "ingest", "duplicate_event_ignored", tenant_id="another_tenant")
+        audit(conn, None, "legacy", "duplicate_event_ignored")
+        conn.execute("UPDATE audit_log SET ts=? WHERE incident_id=? AND step='incident_detected'",
+                     (f"{yesterday}T23:59:00Z", inc_id))
+        conn.execute("UPDATE audit_log SET ts=? WHERE tenant_id=? AND incident_id IS NULL",
+                     (f"{today}T01:00:00+01:00", "demo_shop"))
+    params = {"start": today.isoformat(), "end": today.isoformat()}
+    assert c.get("/analytics", params=params).status_code == 401
+    assert c.get("/analytics/export.csv", params=params).status_code == 401
+    before = c.get("/analytics", headers=H, params=params).json()["totals"]
+    assert before["detected"] == before["verified_mock_refunds"] == 0
+    assert before["resolved"] == 0
+    assert before["median_resolution_seconds"] is None
+
+    details = c.get(f"/incidents/{inc_id}", headers=H).json()
+    response = c.post(f"/incidents/{inc_id}/approve", headers=H, json={
+        "actor": "operator", "proposal_version": details["proposal_version"]})
+    assert response.status_code == 200
+    with connect() as conn:
+        audit(conn, inc_id, "verifier", "state:action_executed->resolved", {"refund_id": "repeat"})
+        expected_events = conn.execute("""
+            SELECT COUNT(*) FROM audit_log WHERE tenant_id='demo_shop' AND date(ts)=?
+        """, (today.isoformat(),)).fetchone()[0]
+    response = c.get("/analytics", headers=H, params=params)
+    assert response.status_code == 200
+    report = response.json()
+    assert report["timezone"] == "UTC"
+    assert report["totals"]["audit_events"] == expected_events
+    assert report["totals"]["resolved"] == report["totals"]["verified_mock_refunds"] == 1
+    assert report["totals"]["resolution_samples"] == 1
+    assert report["totals"]["median_resolution_seconds"] >= 60
+    assert inc_id not in response.text
+    exported = c.get("/analytics/export.csv", headers=H, params=params)
+    total, day = list(csv.DictReader(StringIO(exported.text)))
+    assert total["period"] == "total" and day["period"] == "day"
+    assert int(total["audit_events"]) == report["totals"]["audit_events"]
+    assert int(day["verified_mock_refunds"]) == 1
+    assert inc_id not in exported.text
+
+
+def test_audit_analytics_empty_and_invalid_dates(c):
+    response = c.get("/analytics", headers=H)
+    report = response.json()
+    assert response.status_code == 200
+    assert len(report["daily"]) == 30
+    assert report["totals"]["audit_events"] == 0
+    assert report["totals"]["median_resolution_seconds"] is None
+    for start, end in [("2025-01-01", "2025-06-01"), ("2025-01-02", "2025-01-01"),
+                       ("invalid", "2025-01-01")]:
+        assert c.get("/analytics", headers=H, params={"start": start, "end": end}).status_code == 422
+
+
+def test_audit_tenant_migration_is_idempotent(tmp_path, monkeypatch):
+    import sqlite3
+    from backend.app.db import connect, init_db
+
+    path = tmp_path / "legacy.sqlite"
+    monkeypatch.setattr(config, "DB_PATH", str(path))
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            CREATE TABLE audit_log (id INTEGER PRIMARY KEY AUTOINCREMENT, incident_id TEXT,
+                actor TEXT NOT NULL, step TEXT NOT NULL, detail TEXT, ts TEXT NOT NULL);
+            INSERT INTO audit_log (incident_id, actor, step, ts) VALUES
+                ('old', 'detector', 'incident_detected', '2026-01-01T00:00:00Z'),
+                (NULL, 'ingest', 'duplicate_event_ignored', '2026-01-01T00:00:00Z');
+        """)
+    init_db()
+    with connect() as conn:
+        conn.execute("""
+            INSERT INTO incidents (id, tenant_id, type, severity, state, created_at, updated_at)
+            VALUES ('old', 'demo_shop', 'CUSTOMER_REPORTED', 'low', 'detected', '2026-01-01', '2026-01-01')
+        """)
+    init_db()
+    init_db()
+    with connect() as conn:
+        assert [row["tenant_id"] for row in conn.execute(
+            "SELECT tenant_id FROM audit_log ORDER BY id")] == ["demo_shop", None]

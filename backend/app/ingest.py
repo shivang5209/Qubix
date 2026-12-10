@@ -26,7 +26,8 @@ def apply_event(conn: sqlite3.Connection, event: EventIn) -> str:
              event.occurred_at, now_iso(), event.model_dump_json()),
         )
     except sqlite3.IntegrityError:
-        audit(conn, None, "ingest", "duplicate_event_ignored", {"event_id": event.event_id})
+        audit(conn, None, "ingest", "duplicate_event_ignored", {"event_id": event.event_id},
+              tenant_id=event.tenant_id)
         return "duplicate_ignored"
 
     if event.event_type.startswith("payment."):
