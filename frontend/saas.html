@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Qubix connects business events to proactive customer support.">
+  <title>Qubix — Proactive customer support</title>
+  <link rel="stylesheet" href="/saas.css">
+  <script src="/saas.js" type="module"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div id="app"></div>
+  <template id="landing">
+    <header class="site-header">
+      <div class="wrap header-row">
+        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">Q</span> Qubix</a>
+        <nav aria-label="Website">
+          <a href="#product">Product</a><a href="#how-it-works">How it works</a><a href="#integrations">Integrations</a>
+        </nav>
+        <a class="button primary" href="/dashboard">Open dashboard <span aria-hidden="true">↗</span></a>
+      </div>
+    </header>
+    <main id="main">
+      <section id="product" class="wrap hero">
+        <div>
+          <p class="eyebrow">Proactive customer support</p>
+          <h1>Resolve customer issues before they become support tickets.</h1>
+          <p class="lead">Connect payment and application events, investigate customer-impacting issues, and coordinate policy-controlled resolutions from one workspace.</p>
+          <div class="button-row"><a class="button primary" href="/dashboard">Open dashboard <span aria-hidden="true">↗</span></a><a class="button" href="#how-it-works">See how it works</a></div>
+        </div>
+        <div class="hero-preview">
+          <article class="preview panel" aria-label="Illustrative incident preview">
+            <div class="preview-bar"><div class="preview-brand"><span class="brand-mark" aria-hidden="true">Q</span> Incident workspace</div><span class="chip">Illustrative demo</span></div>
+            <div class="preview-main">
+              <span class="mono preview-id">INC-104</span>
+              <h2>Payment confirmed.<br>Merchant order missing.</h2>
+              <span class="chip warning">Needs review</span>
+              <dl class="preview-evidence">
+                <div><dt>Simulated payment</dt><dd><span class="dot success"></span> ₹500.00 confirmed</dd></div>
+                <div><dt>Merchant order</dt><dd><span class="dot warning"></span> Missing</dd></div>
+              </dl>
+              <div class="preview-action"><div><strong>Mock refund</strong><p>Operator approval required</p></div><span class="chip info">Review</span></div>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section id="how-it-works" class="band">
+        <div class="wrap">
+          <h2>How it works</h2>
+          <div class="steps">
+            <article><h3>Connect events</h3><p>Send payment and order events through the authenticated event API.</p></article>
+            <article><h3>Detect failed outcomes</h3><p>Compare payment state with the order that should follow it.</p></article>
+            <article><h3>Investigate evidence</h3><p>Inspect the case, its evidence and the recommendation behind the next step.</p></article>
+            <article><h3>Resolve or escalate</h3><p>Review the mock action or hand the case to human support.</p></article>
+          </div>
+        </div>
+      </section>
+      <section class="wrap section use-case">
+        <div><p class="eyebrow">The payment demo</p><h2>The customer paid. Where’s the order?</h2>
+          <p class="lead">A simulated ₹500 payment succeeds while the shop skips order creation. Qubix detects the missing order and opens a case using the same records the support chat reads.</p>
+          <a class="button" href="/demo">Try the demo <span aria-hidden="true">↗</span></a></div>
+        <div class="panel inset"><p class="eyebrow">Illustrative customer update</p><blockquote>“Your simulated payment is confirmed. The demo order is pending.”</blockquote><p class="muted">An operator can review the evidence, approve a mock refund, or forward the case for human review.</p></div>
+      </section>
+      <section id="integrations" class="band">
+        <div class="wrap"><h2>Integrations and safeguards</h2>
+          <div class="steps">
+            <article><h3>Event API</h3><p>Ingest selected business events using a server-side credential.</p></article>
+            <article><h3>Payment provider</h3><p>Simulated checkout is available. Razorpay Test Mode is planned.</p></article>
+            <article><h3>Investigation</h3><p>The MVP supports rules and optional model analysis. LangGraph is planned.</p></article>
+            <article><h3>Human approval</h3><p>Tenant policy controls mock recovery and escalation.</p></article>
+          </div>
+        </div>
+      </section>
+      <section class="wrap section final-cta"><h2>Explore the working demo</h2><div class="button-row"><a class="button primary" href="/dashboard">Open dashboard</a><a class="button" href="/demo">Try demo</a></div></section>
+    </main>
+    <footer class="site-footer"><div class="wrap header-row"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true">Q</span> Qubix</a><span>Hackathon prototype · Simulation</span><a href="/demo">Customer demo</a></div></footer>
+  </template>
+</body>
+</html>

@@ -20,7 +20,11 @@ test('frontend serves UI assets, proxies real HTTP, and reports offline backend'
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => {server.closeAllConnections(); server.close(); upstream.closeAllConnections(); upstream.close();});
   const base = 'http://127.0.0.1:' + server.address().port;
-  assert.match(await (await fetch(base)).text(), /id="chat-form"/);
+  assert.match(await (await fetch(base)).text(), /Proactive customer support/);
+  assert.match(await (await fetch(base + '/index.html')).text(), /id="chat-form"/);
+  assert.match(await (await fetch(base + '/dashboard/incidents/inc_123')).text(), /saas\.js/);
+  assert.equal((await fetch(base + '/dashboard/settings')).status, 404);
+  assert.equal((await fetch(base + '/saas-api/workspace')).status, 401);
   assert.equal((await fetch(base + '/server.js')).status, 404);
   assert.equal((await fetch(base + '/.env')).status, 404);
   const response = await fetch(base + '/api/support/query?demo=1', {

@@ -1,24 +1,141 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const {randomBytes, timingSafeEqual} = require('node:crypto');
 
-function createServer({backend = process.env.BACKEND_URL || 'http://127.0.0.1:8000'} = {}) {
+function createServer({
+  backend = process.env.BACKEND_URL || 'http://127.0.0.1:8000',
+  operatorKey = process.env.SA02_DEMO_KEY,
+  adminKey = process.env.SA02_STOREFRONT_ADMIN_KEY,
+  secureCookies = process.env.SA02_SECURE_COOKIES === 'true',
+} = {}) {
   const target = new URL(backend);
   if (target.protocol !== 'http:') throw new Error('BACKEND_URL must be a local HTTP backend URL');
-  const publicFiles = {'/': 'index.html', '/index.html': 'index.html',
-    '/styles.css': 'styles.css', '/app.js': 'app.js'};
+  const publicFiles = new Map(Object.entries({
+    '/index.html': 'index.html',
+    '/styles.css': 'styles.css', '/app.js': 'app.js',
+    '/saas.css': 'saas.css', '/saas.js': 'saas.js',
+  }));
+  const appRoute = /^\/(?:demo\/?|dashboard(?:\/(?:automations|integrations|demo|incidents(?:\/[a-zA-Z0-9_-]+)?))?\/?)?$/;
   const mime = {'.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8'};
-  return http.createServer((request, response) => {
+  const sessions = new Map();
+  const sessionLife = 4 * 60 * 60 * 1000;
+  const sessionCookie = 'qubix_operator=';
+  const checkoutCookie = 'qubix_checkout=';
+  const cookieFlags = '; Path=/; HttpOnly; SameSite=Strict' + (secureCookies ? '; Secure' : '');
+  const allowedOperatorReads = /^(?:\/workspace|\/incidents(?:\/[a-zA-Z0-9_-]+)?)$/;
+  const allowedOperatorWrites = /^\/incidents\/[a-zA-Z0-9_-]+\/(?:approve|escalate)$/;
+  const customerCheckout = /^\/storefront\/checkouts\/[a-zA-Z0-9_-]+$/;
+  function json(response, status, payload, headers = {}) {
+    response.writeHead(status, {'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers});
+    response.end(JSON.stringify(payload));
+  }
+
+  return http.createServer(async (request, response) => {
     let url;
     try { url = new URL(request.url, 'http://localhost'); }
     catch { response.writeHead(400).end('Bad request'); return; }
-    if (url.pathname.startsWith('/api/')) {
+    const cookies = (request.headers.cookie || '').split(';').map(part => part.trim());
+    const cookie = name => cookies.find(part => part.startsWith(name))?.slice(name.length);
+    const currentToken = cookie(sessionCookie);
+    const checkout = /^(checkout_[a-f\d]{32})\.([a-zA-Z0-9_-]{40,50})$/.exec(cookie(checkoutCookie) || '');
+    const authenticated = (sessions.get(currentToken) || 0) > Date.now();
+    const method = request.method;
+    if (url.pathname === '/saas-api/customer-session' && method === 'GET') {
+      return json(response, 200, {checkoutId: checkout?.[1] || null});
+    }
+    if (url.pathname === '/saas-api/session') {
+      if (method === 'DELETE') {
+        sessions.delete(currentToken);
+        return json(response, 200, {signedIn: false}, {'Set-Cookie': sessionCookie + cookieFlags + '; Max-Age=0'});
+      }
+      if (method === 'GET') return json(response, 200, {signedIn: authenticated, demoAdmin: authenticated && Boolean(adminKey)});
+      if (method !== 'POST') return json(response, 405, {detail: 'Method not allowed.'});
+      if (!operatorKey) return json(response, 503, {detail: 'Configure SA02_DEMO_KEY on the frontend and backend servers.'});
+      if (!request.headers['content-type']?.startsWith('application/json')) {
+        return json(response, 415, {detail: 'Expected a JSON request.'});
+      }
+      try {
+        let body = '';
+        for await (const chunk of request) {
+          body += chunk.toString();
+          if (body.length > 4096) return json(response, 413, {detail: 'Request too large.'});
+        }
+        const {key} = JSON.parse(body);
+        if (typeof key !== 'string') return json(response, 400, {detail: 'Enter an operator key.'});
+        const supplied = Buffer.from(key);
+        const expected = Buffer.from(operatorKey);
+        if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
+          return json(response, 401, {detail: 'The operator key did not match.'});
+        }
+        for (const [token, expiry] of sessions) if (expiry <= Date.now()) sessions.delete(token);
+        sessions.delete(currentToken);
+        const token = randomBytes(32).toString('base64url');
+        sessions.set(token, Date.now() + sessionLife);
+        return json(response, 200, {signedIn: true},
+          {'Set-Cookie': sessionCookie + token + cookieFlags + '; Max-Age=' + sessionLife / 1000});
+      } catch {
+        return json(response, 400, {detail: 'Could not read the sign-in request.'});
+      }
+    }
+    const managed = url.pathname.startsWith('/saas-api/');
+    if (managed || url.pathname.startsWith('/api/')) {
+      const route = url.pathname.slice(managed ? 9 : 4);
+      const headers = {...request.headers, host: target.host};
+      delete headers.cookie;
+      if (managed) {
+        const admin = (method === 'PUT' && route === '/storefront/scenario')
+          || (method === 'POST' && route === '/storefront/reconcile');
+        const operator = admin || (method === 'GET' && allowedOperatorReads.test(route))
+          || (method === 'POST' && allowedOperatorWrites.test(route));
+        const customer = (method === 'GET' && (route === '/storefront/product' || customerCheckout.test(route)))
+          || (method === 'POST' && (route === '/storefront/checkouts'
+            || (route.endsWith('/support') && customerCheckout.test(route.slice(0, -8)))));
+        if (!operator && !customer) return json(response, 404, {detail: 'API route not found.'});
+        if (operator && !authenticated) return json(response, 401, {detail: 'Sign in to the operator workspace.'});
+        if (admin && !adminKey) return json(response, 403, {detail: 'Demo administration is not configured.'});
+        delete headers['x-api-key'];
+        delete headers['x-demo-admin-key'];
+        delete headers.authorization;
+        if (operator) headers['x-api-key'] = operatorKey;
+        if (admin) headers['x-demo-admin-key'] = adminKey;
+        const checkoutRoute = '/storefront/checkouts/' + checkout?.[1];
+        if (checkout && (route === checkoutRoute || route === checkoutRoute + '/support')) {
+          headers.authorization = 'Bearer ' + checkout[2];
+        }
+      } else if (operatorKey && route !== '/health') {
+        if (!authenticated) return json(response, 401, {detail: 'Sign in to the operator workspace.'});
+        headers['x-api-key'] = operatorKey;
+        delete headers['x-demo-admin-key'];
+      }
       const upstream = http.request({
         hostname: target.hostname, port: target.port || 80,
-        path: url.pathname.slice(4) + url.search, method: request.method,
-        headers: {...request.headers, host: target.host}, timeout: 15000
+        path: route + url.search, method,
+        headers, timeout: 15000
       }, incoming => {
+        if (managed && route === '/storefront/checkouts' && incoming.statusCode === 201) {
+          let raw = '';
+          incoming.setEncoding('utf8');
+          incoming.on('data', chunk => { raw += chunk; });
+          incoming.on('error', () => {
+            if (!response.headersSent) json(response, 502, {detail: 'Checkout response interrupted.'});
+          });
+          incoming.on('end', () => {
+            if (response.headersSent) return;
+            try {
+              const {checkout_id, checkout_token, ...data} = JSON.parse(raw);
+              if (!/^checkout_[a-f\d]{32}$/.test(checkout_id) || !/^[a-zA-Z0-9_-]{40,50}$/.test(checkout_token)) {
+                throw new Error('Invalid checkout');
+              }
+              return json(response, 201, {checkout_id, ...data},
+                {'Set-Cookie': checkoutCookie + checkout_id + '.' + checkout_token + cookieFlags + '; Max-Age=14400'});
+            } catch {
+              return json(response, 502, {detail: 'Checkout returned an invalid response.'});
+            }
+          });
+          return;
+        }
         response.writeHead(incoming.statusCode, incoming.headers);
         incoming.pipe(response);
         incoming.on('error', () => response.destroy());
@@ -33,7 +150,7 @@ function createServer({backend = process.env.BACKEND_URL || 'http://127.0.0.1:80
       request.pipe(upstream);
       return;
     }
-    const file = publicFiles[url.pathname];
+    const file = appRoute.test(url.pathname) ? 'saas.html' : publicFiles.get(url.pathname);
     if (!file) { response.writeHead(404).end('Not found'); return; }
     fs.readFile(path.join(__dirname, file), (error, content) => {
       if (error) { response.writeHead(404).end('Not found'); return; }
