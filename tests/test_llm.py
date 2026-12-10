@@ -16,13 +16,14 @@ from backend.app.main import app
 
 H = {"X-API-Key": "demo-key-123"}
 LLM_VARS = ["SA02_LLM_PROVIDER", "SA02_LLM_MODEL", "SA02_LLM_BASE_URL", "SA02_LLM_API_KEY",
-            "OLLAMA_API_KEY", "ANTHROPIC_API_KEY"]
+            "OLLAMA_API_KEY", "ANTHROPIC_API_KEY", "SA02_LLM_DAILY_TOKEN_BUDGET", "SA02_AI_FEATURES"]
 
 
 @pytest.fixture()
 def env(monkeypatch):
     for var in LLM_VARS:
         monkeypatch.delenv(var, raising=False)
+    llm._usage.update(calls=0, input_tokens=0, output_tokens=0, by_feature={})
     return monkeypatch
 
 
@@ -39,12 +40,14 @@ def ollama_on(env):
 
 
 class FakeResponse:
-    def __init__(self, content, status=200):
+    """Ollama native /api/chat response."""
+    def __init__(self, content, status=200, text=""):
         self.status_code = status
         self._content = content
+        self.text = text
 
     def json(self):
-        return {"choices": [{"message": {"content": self._content}}]}
+        return {"message": {"role": "assistant", "content": self._content}, "prompt_eval_count": 120, "eval_count": 30}
 
 
 # ---- settings ---------------------------------------------------------------------
@@ -58,7 +61,7 @@ def test_ollama_key_autodetected(env):
     ollama_on(env)
     s = llm.settings()
     assert s["provider"] == "ollama" and s["enabled"]
-    assert s["base_url"] == "https://ollama.com/v1" and s["model"] == "gpt-oss:20b"
+    assert s["base_url"] == "https://ollama.com" and s["model"] == "deepseek-v4.1-flash"
 
 
 def test_model_and_url_overrides(env):
@@ -68,7 +71,9 @@ def test_model_and_url_overrides(env):
     env.setenv("SA02_LLM_PROVIDER", "ollama-local")
     env.setenv("SA02_LLM_MODEL", "llama3.2")
     s = llm.settings()
-    assert s["enabled"] and s["base_url"] == "http://localhost:11434/v1"
+    assert s["enabled"] and s["base_url"] == "http://localhost:11434"
+    env.setenv("SA02_LLM_BASE_URL", "http://localhost:11434/v1")   # an OpenAI-style URL is accepted too
+    assert llm.settings()["base_url"] == "http://localhost:11434"
 
 
 def test_status_never_exposes_key(env, c):
@@ -78,7 +83,7 @@ def test_status_never_exposes_key(env, c):
     assert '"provider":"ollama"' in body
 
 
-def test_request_uses_bearer_and_openai_format(env, monkeypatch):
+def test_ollama_native_request_saves_tokens(env, monkeypatch):
     ollama_on(env)
     seen = {}
 
@@ -87,10 +92,49 @@ def test_request_uses_bearer_and_openai_format(env, monkeypatch):
         return FakeResponse("hello")
 
     monkeypatch.setattr(httpx, "post", fake_post)
-    assert llm.chat([{"role": "user", "content": "hi"}], system="s") == "hello"
-    assert seen["url"] == "https://ollama.com/v1/chat/completions"
+    assert llm.chat([{"role": "user", "content": "hi"}], system="s", max_tokens=150, json_mode=True, feature="chat") == "hello"
+    assert seen["url"] == "https://ollama.com/api/chat"
     assert seen["auth"] == "Bearer test-key-not-real"
+    assert seen["body"]["model"] == "deepseek-v4.1-flash"
+    assert seen["body"]["think"] is False                       # no hidden reasoning tokens
+    assert seen["body"]["options"]["num_predict"] == 150        # hard output cap
+    assert "format" not in seen["body"] and "response_format" not in seen["body"]  # cloud: no structured output
     assert seen["body"]["messages"][0] == {"role": "system", "content": "s"}
+    u = llm.usage()
+    assert u["calls"] == 1 and u["total_tokens"] == 150 and u["by_feature"]["chat"]["tokens"] == 150
+
+
+def test_model_without_thinking_switch_is_retried(env, monkeypatch):
+    ollama_on(env)
+    bodies = []
+
+    def fake_post(url, headers, json, timeout):
+        bodies.append(dict(json))
+        return FakeResponse("", 400, '{"error":"model does not support thinking"}') if "think" in json else FakeResponse("ok")
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert llm.chat([{"role": "user", "content": "hi"}], system="s") == "ok"
+    assert "think" in bodies[0] and "think" not in bodies[1]
+
+
+def test_daily_budget_turns_ai_off(env, monkeypatch):
+    ollama_on(env)
+    env.setenv("SA02_LLM_DAILY_TOKEN_BUDGET", "100")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: FakeResponse("hi"))
+    llm.chat([{"role": "user", "content": "x"}], system="s")         # uses 150 tokens > 100
+    assert llm.enabled() is False and llm.status()["budget_reached"] is True
+    with pytest.raises(llm.LLMError):
+        llm.chat([{"role": "user", "content": "x"}], system="s")
+
+
+def test_features_can_be_switched_off(env):
+    ollama_on(env)
+    env.setenv("SA02_AI_FEATURES", "insights")
+    assert llm.enabled("insights") and not llm.enabled("chat") and not llm.enabled("analysis")
+
+
+def test_compact_drops_empty_fields():
+    assert llm.compact({"a": 1, "b": None, "c": "", "d": [], "e": {"f": None, "g": 2}}) == '{"a":1,"e":{"g":2}}'
 
 
 def test_http_error_is_generic(env, monkeypatch):
@@ -123,7 +167,7 @@ def test_chat_uses_llm_reply_with_facts_and_history(env, c, monkeypatch):
     _silent_failure_case(c)
     seen = {}
 
-    def fake_chat(messages, system, max_tokens=700, json_mode=False):
+    def fake_chat(messages, system, **kwargs):
         seen["messages"] = messages
         return "We spotted this before you wrote in, and your refund is waiting for approval."
 

@@ -392,7 +392,9 @@ function integrations(data) {
     <div class="columns"><section class="panel inset"><h2>Payments and model</h2>${health(data.integrations)}
       ${facts([['Last verified Razorpay webhook', when(data.integrations.payment_provider.last_verified_webhook_at)],
         ['Model provider', model.configured ? `${esc(pretty(model.provider))} · Configured` : 'Not configured · Rules fallback'],
-        ['Model health', esc(pretty(model.health))], ['SDK', 'Planned']])}</section>
+        ['AI features', esc((model.features || []).map(pretty).join(', ') || 'None')],
+        ['AI tokens today', model.usage_today ? `${esc(model.usage_today.total_tokens.toLocaleString('en-IN'))} of ${esc(model.usage_today.daily_budget.toLocaleString('en-IN'))} · ${esc(model.usage_today.calls)} calls${model.budget_reached ? ' · budget reached, rules in use' : ''}` : 'Not used'],
+        ['SDK', 'Node.js · available on the website']])}</section>
       <section class="panel inset"><h2>Merchant Event API</h2><p class="muted">Send merchant events from your server.</p>
         <pre class="code-block" id="endpoint-example">${esc(example)}</pre><button class="button" data-do="copy">Copy example</button>
       </section></div>`;

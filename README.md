@@ -33,6 +33,8 @@ Customers see a *symptom* (money deducted, order missing). The company's systems
 
 **Windows, one click:** double-click `start-qubix.bat` (needs Python 3.10+ and Node.js). It starts the backend and the web app and opens **http://127.0.0.1:3000**. Sign in to the dashboard with the demo operator key `demo-key-123`.
 
+**AI model:** DeepSeek V4.1 Flash via your Ollama key (`OLLAMA_API_KEY` in `.env`). Token-lean by design: Ollama native API with thinking off, compact prompts, ~200-token answers, cached briefs, a daily token budget (`SA02_LLM_DAILY_TOKEN_BUDGET`, default 200k) and per-feature switches (`SA02_AI_FEATURES`). Usage shows on the Integrations page.
+
 **AI insights (Ollama-ready):** the Overview shows a 2-line situation summary with tips, and every incident gets a 2-line AI brief with next-step tips. Built from real case data; with `OLLAMA_API_KEY` in `.env` the AI words it, and any line citing numbers or IDs not in the data falls back to the rules engine. Cached, so polling does not re-call the AI.
 
 **Node.js SDK:** shops integrate with two calls (`paymentSucceeded`, `orderCreated`). Source in [`sdk/node`](sdk/node); downloadable from the website's Developers section. Rebuild downloads with `python scripts/build_sdk.py`.

@@ -177,7 +177,7 @@ def _with_ai(key: str, fingerprint: str, facts: dict, rules: dict) -> dict:
     if cached and cached["fingerprint"] == fingerprint:
         return cached["brief"]
     brief = {**rules, "engine": "rules"}
-    if llm.enabled():
+    if llm.enabled("insights"):
         try:
             brief = {**_ai(facts, rules), "engine": "llm", "model": llm.status()["model"]}
         except Exception as exc:
@@ -190,9 +190,9 @@ def _with_ai(key: str, fingerprint: str, facts: dict, rules: dict) -> dict:
 
 
 def _ai(facts: dict, rules: dict) -> dict:
-    facts_text = json.dumps({"facts": facts, "rule_based_draft": rules}, ensure_ascii=False, default=str)
+    facts_text = llm.compact({"facts": facts, "rule_based_draft": rules})
     raw = llm.chat([{"role": "user", "content": f"FACTS:\n{facts_text}"}], system=SYSTEM_PROMPT,
-                   max_tokens=500, json_mode=True, timeout=AI_TIMEOUT_SECONDS)
+                   max_tokens=220, json_mode=True, timeout=AI_TIMEOUT_SECONDS, feature="insights")
     data = llm.extract_json(raw)
     summary = [str(line).strip() for line in data.get("summary", []) if str(line).strip()][:2]
     tips = [str(t).strip() for t in data.get("tips", []) if str(t).strip()][:3]

@@ -59,7 +59,7 @@ def test_incident_brief_has_two_lines_and_tips(c):
 
 def test_ai_brief_used_when_grounded(c, monkeypatch):
     inc = make_two_failures(c)[0]
-    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "enabled", lambda *a, **k: True)
     monkeypatch.setattr(llm, "chat", lambda *a, **k: '{"summary": ["Paid but no order.", "Approve the refund."], "tips": ["Check the order DB."]}')
     brief = c.get(f"/incidents/{inc['id']}", headers=H).json()["ai_brief"]
     assert brief["engine"] == "llm" and brief["summary"] == ["Paid but no order.", "Approve the refund."]
@@ -67,7 +67,7 @@ def test_ai_brief_used_when_grounded(c, monkeypatch):
 
 def test_ai_brief_with_invented_amount_falls_back(c, monkeypatch):
     inc = make_two_failures(c)[0]
-    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "enabled", lambda *a, **k: True)
     monkeypatch.setattr(llm, "chat", lambda *a, **k: '{"summary": ["Refund ₹9,999 now.", "Done."], "tips": []}')
     brief = c.get(f"/incidents/{inc['id']}", headers=H).json()["ai_brief"]
     assert brief["engine"] == "rules" and brief["fallback_used"] is True
@@ -75,7 +75,7 @@ def test_ai_brief_with_invented_amount_falls_back(c, monkeypatch):
 
 def test_brief_is_cached_until_data_changes(c, monkeypatch):
     calls = []
-    monkeypatch.setattr(llm, "enabled", lambda: True)
+    monkeypatch.setattr(llm, "enabled", lambda *a, **k: True)
     def fake(messages, system, **k):
         if "operations analyst" in system:     # count insight calls only (incident analysis also uses the AI)
             calls.append(1)

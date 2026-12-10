@@ -273,7 +273,7 @@ def test_human_request_after_resolution_opens_new_handoff(c):
 
 def test_llm_failure_is_visible_without_leaking_error(c, monkeypatch):
     from backend.app import agent, llm
-    monkeypatch.setattr(llm, "enabled", lambda: True)  # AI mode on, without a real key
+    monkeypatch.setattr(llm, "enabled", lambda *a, **k: True)  # AI mode on, without a real key
     def fail(*args):
         raise RuntimeError("private-provider-error")
     monkeypatch.setattr(agent, "_llm", fail)
@@ -292,7 +292,7 @@ def test_llm_failure_is_visible_without_leaking_error(c, monkeypatch):
 
 def test_successful_llm_analysis_reports_actual_engine(c, monkeypatch):
     from backend.app import agent, llm
-    monkeypatch.setattr(llm, "enabled", lambda: True)  # AI mode on, without a real key
+    monkeypatch.setattr(llm, "enabled", lambda *a, **k: True)  # AI mode on, without a real key
     monkeypatch.setattr(agent, "_llm", lambda *args: {
         "explanation": "A policy-grounded explanation.",
         "recommended_action": "mock_refund", "confidence": 0.8, "engine": "llm"})

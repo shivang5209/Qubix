@@ -32,8 +32,12 @@ def main(list_models: bool) -> int:
     if list_models and s["provider"] != "anthropic":
         try:
             headers = {"Authorization": f"Bearer {s['api_key']}"} if s.get("api_key") else {}
-            r = httpx.get(f"{s['base_url']}/models", headers=headers, timeout=s["timeout"])
-            ids = sorted(m.get("id", "?") for m in r.json().get("data", [])) if r.status_code == 200 else []
+            if s["provider"].startswith("ollama"):
+                r = httpx.get(f"{s['base_url']}/api/tags", headers=headers, timeout=s["timeout"])
+                ids = sorted(m.get("name", "?") for m in r.json().get("models", [])) if r.status_code == 200 else []
+            else:
+                r = httpx.get(f"{s['base_url']}/models", headers=headers, timeout=s["timeout"])
+                ids = sorted(m.get("id", "?") for m in r.json().get("data", [])) if r.status_code == 200 else []
             print(f"\nmodels available ({len(ids)}):" if ids else f"\ncould not list models (HTTP {r.status_code})")
             for model_id in ids:
                 print("  ", model_id)
@@ -50,6 +54,7 @@ def main(list_models: bool) -> int:
         print("Check the key, and that the model name exists for your account (try --models).")
         return 2
     print(f"OK in {time.perf_counter() - t0:.1f}s → {reply[:200]}")
+    print(f"tokens used by this test: {llm.usage()['total_tokens']}")
     print("\nAI mode is ON. Restart the server; chat replies and incident analysis will use this model.")
     return 0
 

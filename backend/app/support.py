@@ -142,13 +142,13 @@ def handle_query(tenant_id: str, customer_ref: str, message: str, history: list[
     """Rules decide what happens (case lookup, escalation). The optional LLM only words the reply."""
     result = _rules_answer(tenant_id, customer_ref, message)
     result["engine"] = "rules"
-    if not llm.enabled():
+    if not llm.enabled("chat"):
         return result
     facts = _facts(tenant_id, result)
     try:
-        convo = [{"role": t["role"], "content": t["content"][:1000]} for t in (history or [])[-6:]]
+        convo = [{"role": t["role"], "content": t["content"][:400]} for t in (history or [])[-4:]]
         convo.append({"role": "user", "content": f"FACTS:\n{facts}\n\nCUSTOMER MESSAGE:\n{message}"})
-        reply = llm.chat(convo, system=SYSTEM_PROMPT, max_tokens=600).strip()
+        reply = llm.chat(convo, system=SYSTEM_PROMPT, max_tokens=200, feature="chat").strip()
         if not reply or len(reply) > 900:
             raise llm.LLMError("reply empty or too long")
         bad = llm.ungrounded_tokens(reply, facts + " " + message)
@@ -170,7 +170,7 @@ def _facts(tenant_id: str, result: dict) -> str:
         "case_state_meaning": STATE_TEXT.get(result.get("case_state")),
         "detected_before_customer_contacted_us": result.get("proactively_detected"),
         "standard_reply": result.get("reply"),
-        "knowledge_base": [f'{h["section"]}: {h["text"]}' for h in result.get("kb_sources") or []],
+        "knowledge_base": [f'{h["section"]}: {h["text"][:300]}' for h in result.get("kb_sources") or []],
     }
     if result.get("case_id"):
         with connect() as conn:
@@ -182,4 +182,4 @@ def _facts(tenant_id: str, result: dict) -> str:
                           "amount": inc.get("amount"), "currency": (inc.get("evidence") or {}).get("currency"),
                           "outcome": inc.get("outcome")})
     facts["note"] = "Demo system: payments and refunds are simulated; no real money moves."
-    return json.dumps(facts, ensure_ascii=False, default=str)
+    return llm.compact(facts)

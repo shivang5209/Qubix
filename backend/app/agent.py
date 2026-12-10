@@ -12,6 +12,7 @@ import json
 import logging
 
 from . import knowledge, llm
+from .llm import compact
 from .db import money
 
 logger = logging.getLogger(__name__)
@@ -27,7 +28,7 @@ def analyze(incident: dict, tenant_cfg: dict) -> dict:
     kb_hits = knowledge.search(INCIDENT_QUERIES.get(incident["type"], incident["type"]), k=2)
     result = _rules(incident, kb_hits)
     result["fallback_used"] = False
-    if llm.enabled():
+    if llm.enabled("analysis"):
         try:
             result.update(_llm(incident, kb_hits, tenant_cfg))
         except Exception as exc:
@@ -80,12 +81,13 @@ def _llm(incident: dict, kb_hits: list[dict], tenant_cfg: dict) -> dict:
     system = ("You are a customer-support incident analyst. Use ONLY the evidence and policy given. "
               "Reply with a single JSON object and nothing else.")
     prompt = (
-        f"Evidence: {json.dumps({k: incident.get(k) for k in ('type', 'transaction_ref', 'order_ref', 'amount', 'evidence')})}\n"
-        f"Policy: {json.dumps(kb_hits)}\n"
+        f"Evidence: {compact({k: incident.get(k) for k in ('type', 'transaction_ref', 'order_ref', 'amount', 'evidence')})}\n"
+        f"Policy: {compact([{'section': h['section'], 'text': h['text'][:300]} for h in kb_hits])}\n"
         f"Return JSON: {{\"explanation\": string (max 3 sentences), "
         f"\"recommended_action\": one of {allowed}, \"confidence\": number 0-1}}"
     )
-    data = llm.extract_json(llm.chat([{"role": "user", "content": prompt}], system=system, json_mode=True))
+    data = llm.extract_json(llm.chat([{"role": "user", "content": prompt}], system=system, json_mode=True,
+                                     max_tokens=220, feature="analysis"))
     if data.get("recommended_action") not in allowed:
         raise ValueError("unsupported recommended action")
     return {
