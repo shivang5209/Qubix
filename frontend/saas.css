@@ -106,6 +106,8 @@ time { white-space: nowrap; }
 .use-case { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 48px; }
 .use-case h2 { margin-top: 8px; }
 .use-case .lead { margin: 12px 0 20px; }
+.use-case .inset { margin-top: 20px; }
+.demo-video { display: block; width: 100%; height: auto; border-radius: 8px; background: #10152e; }
 .use-case blockquote { margin: 16px 0; font-size: 23px; font-weight: 560; line-height: 1.4; }
 .final-cta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 20px; }
 .site-footer { border-top: 1px solid var(--border); color: var(--muted-foreground); }
