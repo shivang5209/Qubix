@@ -262,3 +262,28 @@ def test_rules_mode_is_not_reported_as_fallback(c):
     [inc] = incidents(c)
     assert inc["analysis"]["engine"] == "rules"
     assert inc["analysis"]["fallback_used"] is False
+
+
+def test_policy_question_answers_without_opening_a_case(c):
+    r = c.post("/support/query", headers=H, json={"customer_ref": "cust_faq",
+                                                  "message": "What is your refund policy?"}).json()
+    assert r["intent"] == "faq" and r["case_id"] is None
+    assert "refund" in r["reply"].lower()
+    assert incidents(c) == []
+
+
+def test_greeting_gets_a_friendly_reply(c):
+    r = c.post("/support/query", headers=H, json={"customer_ref": "cust_hi", "message": "hi"}).json()
+    assert r["intent"] == "greeting" and r["case_id"] is None
+    assert "Qubix Assistant" in r["reply"]
+
+
+def test_resolved_reply_formats_money_once(c):
+    c.post("/demo/scenarios/silent_failure", headers=H)
+    detect(c)
+    [inc] = incidents(c)
+    c.post(f"/incidents/{inc['id']}/approve", json={"actor": "lead"}, headers=H)
+    r = c.post("/support/query", headers=H, json={"customer_ref": "cust_demo_789",
+                                                  "message": "where is my order?"}).json()
+    assert "₹1,499.00" in r["reply"] and "1499.0" not in r["reply"]
+    assert r["reply"].count(inc["transaction_ref"]) == 1

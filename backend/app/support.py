@@ -28,8 +28,23 @@ STATE_TEXT = {
 }
 
 
+GREETINGS = ("hi", "hii", "hello", "hey", "hola", "namaste", "good morning", "good afternoon",
+             "good evening", "thanks", "thank you", "ok", "okay")
+FAQ_WORDS = ("policy", "how long", "how many days", "how does", "how do", "what is", "what are",
+             "timeline", "usually take")
+PERSONAL = ("my ", "i ", "i'm", "me ", "mine", "deducted", "charged", "i've", "where is")
+
+GREETING_REPLY = ("Hi! I'm Qubix Assistant. I can check a payment or order, explain our refund policy, "
+                  "or connect you with a person. What can I help with?")
+
+
 def classify(message: str) -> str:
-    text = message.lower()
+    text = " " + message.lower().strip(" ?!.") + " "
+    bare = text.strip()
+    if bare in GREETINGS or (len(bare.split()) <= 3 and bare.split()[0] in GREETINGS if bare else False):
+        return "greeting"
+    if any(w in text for w in FAQ_WORDS) and not any(w in text for w in PERSONAL):
+        return "faq"  # a general question: answer it, don't open a case
     for intent in ("human", "refund_status", "missing_order"):
         if any(word in text for word in INTENTS[intent]):
             return intent
@@ -68,10 +83,17 @@ def _rules_answer(tenant_id: str, customer_ref: str, message: str) -> dict:
                         "proactively_detected": incident["type"] != "CUSTOMER_REPORTED", "kb_sources": kb}
         incident = None
 
-    if incident and intent != "general":
-        reply = f"Thanks for reaching out. About payment {incident['transaction_ref'] or ''}: {STATE_TEXT[incident['state']]}."
-        if incident.get("outcome") and incident["outcome"].get("customer_message"):
-            reply += " " + incident["outcome"]["customer_message"]
+    if intent == "greeting":
+        return {"reply": GREETING_REPLY, "intent": intent, "case_id": None, "case_state": None,
+                "proactively_detected": False, "kb_sources": []}
+
+    if incident and intent not in ("general", "faq"):
+        outcome = incident.get("outcome") or {}
+        if outcome.get("customer_message"):
+            reply = "Thanks for reaching out. " + outcome["customer_message"]
+        else:
+            about = f"your payment {incident['transaction_ref']}" if incident.get("transaction_ref") else "your request"
+            reply = f"Thanks for reaching out. About {about}: {STATE_TEXT[incident['state']]}."
         with connect() as conn:
             audit(conn, incident["id"], f"customer:{customer_ref}", "customer_query_matched", {"message": message})
         return {"reply": reply, "intent": intent, "case_id": incident["id"], "case_state": incident["state"],
@@ -95,7 +117,8 @@ def _rules_answer(tenant_id: str, customer_ref: str, message: str) -> dict:
                 "intent": intent, "case_id": case_id, "case_state": sm.ESCALATED,
                 "proactively_detected": False, "kb_sources": kb}
 
-    answer = kb[0]["text"] if kb else "Could you tell me a bit more about the problem with your order or payment?"
+    answer = kb[0]["text"] if kb else ("I can help with payments, orders and refunds. Could you tell me a bit more "
+                                       "about what happened?")
     return {"reply": answer, "intent": intent, "case_id": None, "case_state": None,
             "proactively_detected": False, "kb_sources": kb}
 

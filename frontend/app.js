@@ -54,6 +54,8 @@ const $ = id => document.getElementById(id);
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const status = message => { $('app-status').textContent = message; };
+const inr = new Intl.NumberFormat('en-IN', {style: 'currency', currency: 'INR'});
+const money = value => value === null || value === undefined || value === '' ? '' : inr.format(Number(value));
 
 async function api(path, method = 'GET', body) {
   const controller = new AbortController();
@@ -76,12 +78,28 @@ async function api(path, method = 'GET', body) {
   } finally { clearTimeout(timer); }
 }
 
-function bubble(text, kind) {
+let chatHistory = [];
+
+function bubble(text, kind, meta) {
   const element = document.createElement('div');
   element.className = 'bubble ' + kind;
   element.textContent = text;
+  if (meta) {
+    const small = document.createElement('small');
+    small.className = 'bubble-meta';
+    small.textContent = meta;
+    element.append(small);
+  }
   document.querySelector('.chat-body').append(element);
   element.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  return element;
+}
+
+function replyMeta(result) {
+  const parts = [result.engine === 'llm' ? 'AI reply' + (result.model ? ' · ' + result.model : '') : 'Standard reply'];
+  if (result.fallback_used) parts.push('AI unavailable, standard reply used');
+  if (result.proactively_detected) parts.push('we found this before you wrote');
+  return parts.join(' · ');
 }
 
 async function sendChat(message) {
@@ -90,12 +108,15 @@ async function sendChat(message) {
   $('send-message').disabled = true;
   const version = epoch;
   bubble(message, 'user');
+  const typing = bubble('Typing…', 'bot typing');
   try {
     const result = await api('/support/query', 'POST', {
-      customer_ref: $('customer-ref').value.trim(), message
+      customer_ref: $('customer-ref').value.trim(), message, history: chatHistory.slice(-6)
     });
+    typing.remove();
     if (version !== epoch) return;
-    bubble(result.reply, 'bot');
+    bubble(result.reply, 'bot', replyMeta(result));
+    chatHistory.push({role: 'user', content: message}, {role: 'assistant', content: result.reply});
     $('case-status').textContent = result.case_id
       ? result.case_id + ' · ' + result.case_state.replaceAll('_', ' ')
       : 'Answered from knowledge base';
@@ -103,6 +124,7 @@ async function sendChat(message) {
     status('Customer response received from the backend.');
     await refresh();
   } finally {
+    typing.remove();
     sending = false;
     $('send-message').disabled = false;
   }
@@ -113,7 +135,7 @@ function renderIncidents(items) {
     '<button class="incident-item" data-incident="' + escapeHtml(item.id) + '">' +
     '<strong>' + escapeHtml(item.type.replaceAll('_', ' ')) + '</strong><br>' +
     escapeHtml(item.id) + ' · ' + escapeHtml(item.state.replaceAll('_', ' ')) +
-    ' · ' + escapeHtml(item.amount ?? '') + '</button>').join('')
+    ' · ' + escapeHtml(money(item.amount)) + '</button>').join('')
     : '<p>No incidents. Simulate an event and run detection.</p>';
   $('metric-total').textContent = String(items.length);
   for (const [id, state] of [['metric-resolved','resolved'],
@@ -160,7 +182,9 @@ async function refresh() {
     const [health, items] = await Promise.all([api('/health'), api('/incidents')]);
     if (version !== epoch) return;
     providerUp = health.gateway_reachable;
-    $('connection-status').textContent = 'Backend connected · ' + health.configured_agent_engine + ' configured';
+    const ai = health.llm || {};
+    $('connection-status').textContent = 'Backend connected · ' +
+      (ai.enabled ? 'AI on (' + ai.provider + ' · ' + ai.model + ')' : 'rules mode (no AI key)');
     $('gateway-toggle').textContent = providerUp ? 'Simulate provider outage' : 'Restore provider';
     $('gateway-toggle').setAttribute('aria-pressed', String(!providerUp));
     renderIncidents(items);
@@ -182,6 +206,7 @@ async function resetDemo() {
     selectedIncident = null;
     $('incident-detail').innerHTML = '';
     document.querySelectorAll('.chat-body .bubble').forEach(item => item.remove());
+    chatHistory = [];
     $('case-status').textContent = 'No case selected';
     renderIncidents([]);
     status('Demo reset. Payments and refunds are simulated; no real money moves.');
@@ -210,7 +235,9 @@ on($('simulate-event'), 'click', async () => {
   if (resetting) return;
   const name = $('demo-scenario').value;
   await api('/demo/scenarios/' + encodeURIComponent(name), 'POST', {});
-  status('Simulated ' + name.replaceAll('_', ' ') + '. Run detection to reconcile.');
+  status(name === 'silent_failure' || name === 'high_value_failure'
+    ? 'Simulated ' + name.replaceAll('_', ' ') + '. Qubix waits a 15 s grace period, then flags it automatically, or click Fast-forward to check now.'
+    : 'Simulated ' + name.replaceAll('_', ' ') + '. Detection runs automatically every few seconds.');
   await refresh();
 });
 on($('run-detection'), 'click', async () => {
@@ -244,5 +271,11 @@ on($('incident-detail'), 'click', async event => {
 });
 document.getElementById('year').textContent = new Date().getFullYear();
 status('Connecting to the backend. All payment actions are mocked.');
-refresh();
+let connectedOnce = false;
+refresh().then(() => {
+  if (!connectedOnce && $('connection-status').textContent.startsWith('Backend connected')) {
+    connectedOnce = true;
+    status('Live demo connected. Payments and refunds are simulated; no real money moves.');
+  }
+});
 setInterval(refresh, 3000);

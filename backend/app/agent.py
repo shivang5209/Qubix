@@ -12,6 +12,7 @@ import json
 import logging
 
 from . import knowledge, llm
+from .db import money
 
 logger = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ def _rules(incident: dict, kb_hits: list[dict]) -> dict:
     if t == "ORDER_NOT_CREATED_AFTER_PAYMENT":
         return {
             "explanation": (
-                f"Payment {incident['transaction_ref']} of {amount} {ev.get('currency', '')} was confirmed by the "
+                f"Payment {incident['transaction_ref']} of {money(amount, ev.get('currency'))} was confirmed by the "
                 f"payment provider, but no order was created within the {ev.get('grace_period_seconds')}s grace "
                 "period. No error was reported, so this is a silent failure in order creation. "
                 "The customer has been charged and has no order."

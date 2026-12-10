@@ -14,7 +14,7 @@ import sqlite3
 from . import gateway
 from . import state_machine as sm
 from .config import TENANTS
-from .db import audit, connect, now_iso
+from .db import audit, connect, money, now_iso
 from .detection import get_incident, set_state
 
 
@@ -107,10 +107,11 @@ def execute_action(inc_id: str, actor: str) -> dict:
         "amount": incident["amount"],
         "mocked": True,
         "customer_message": (
-            f"In this demo, we detected {reason} for payment {incident['transaction_ref']}. "
-            + (f"The mock refund of {incident['amount']} is settled (ref {refund['refund_id']})."
-               if settled else f"The mock refund is pending (ref {refund['refund_id']}).")
-            + " No real money has moved."
+            f"We found {reason} on payment {incident['transaction_ref']} "
+            + (f"and refunded {money(incident['amount'], (incident.get('evidence') or {}).get('currency'))} "
+               f"(ref {refund['refund_id']}). " if settled
+               else f"and started a refund (ref {refund['refund_id']}); it is still pending. ")
+            + "This is a demo: No real money has moved."
         ) if notify else None,
     }
     if settled:

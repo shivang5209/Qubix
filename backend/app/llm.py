@@ -46,6 +46,8 @@ def settings() -> dict:
             provider = "anthropic"
         else:
             provider = "none"
+    if provider == "none":
+        return {"provider": "none", "enabled": False, "reason": "no AI key configured"}
     if provider not in PROVIDERS:
         return {"provider": "none", "enabled": False, "reason": f"unknown provider '{provider}'"}
 

@@ -75,6 +75,15 @@ CREATE TABLE IF NOT EXISTS audit_log (
 """
 
 
+def money(amount, currency: str | None = "INR") -> str:
+    """1499.0 -> '₹1,499.00' for customer-facing text."""
+    if amount is None:
+        return ""
+    symbol = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}.get((currency or "INR").upper())
+    text = f"{float(amount):,.2f}"
+    return f"{symbol}{text}" if symbol else f"{text} {currency}"
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 

@@ -25,3 +25,7 @@ button:disabled{opacity:.55;cursor:wait}
 .fallback-notice{border-left:3px solid #ffc36e;padding:8px}
 .showcase-panel[hidden]{display:none!important}
 @media(max-width:750px){.demo-controls{grid-template-columns:1fr}.chat-card{width:100%}}
+.bubble-meta{display:block;margin-top:6px;color:#8f97b8;font-size:9px}.bubble.typing{color:#9ca4ba;font-style:italic}
+
+/* Floating status labels sit above/below the chat card, never over its controls. */
+.demo-area{padding:52px 0}.float-label{pointer-events:none;max-width:calc(100% - 24px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.label-top{top:8px;left:12px}.label-bottom{bottom:8px;right:12px}

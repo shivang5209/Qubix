@@ -74,6 +74,7 @@ let selected = null;
 let generation = 0;
 let refreshing = false;
 let sending = false;
+let chatHistory = [];
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const hdr = {"X-API-Key": KEY, "Content-Type": "application/json"};
 async function request(p, method = "GET", body) {
@@ -118,14 +119,14 @@ async function refresh() {
   try {
   const h = await get("/health");
   if (version !== generation) return;
-  document.getElementById("health").textContent = `provider ${h.gateway_reachable ? "reachable" : "DOWN"} · configured analysis: ${h.configured_agent_engine}`;
+  document.getElementById("health").textContent = `provider ${h.gateway_reachable ? "reachable" : "DOWN"} · ${h.llm && h.llm.enabled ? `AI on: ${h.llm.provider} · ${h.llm.model}` : "rules mode (no AI key)"}`;
   const list = await get("/incidents");
   if (version !== generation) return;
   const el = document.getElementById("incidents");
   el.innerHTML = list.length ? list.map(i => `
     <div class="inc ${i.id === selected ? "sel" : ""}" onclick="show('${i.id}')">
       <b>${esc(i.type)}</b> <span class="state s-${esc(i.state)}">${esc(i.state.replace(/_/g, " "))}</span>
-      <div class="muted">${esc(i.id)} · ${esc(i.transaction_ref || "-")} · ${esc(i.amount ?? "")} · ${esc(i.severity)}</div>
+      <div class="muted">${esc(i.id)} · ${esc(i.transaction_ref || "-")} · ${esc(i.amount == null ? "" : new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR"}).format(i.amount))} · ${esc(i.severity)}</div>
     </div>`).join("") : '<p class="muted">No incidents yet. Simulate a silent failure.</p>';
   if (selected && !list.some(i => i.id === selected)) {
     selected = null;
@@ -172,9 +173,11 @@ async function ask() {
   try {
   const q = document.getElementById("q").value, c = document.getElementById("cust").value, chat = document.getElementById("chat");
   chat.innerHTML += `<div class="msg me">${esc(q)}</div>`;
-  const r = await post("/support/query", {customer_ref: c, message: q});
+  const r = await post("/support/query", {customer_ref: c, message: q, history: chatHistory.slice(-6)});
   if (version !== generation) return;
-  chat.innerHTML += `<div class="msg bot">${esc(r.reply)}${r.case_id ? `<div class="muted">case ${esc(r.case_id)} · ${esc(r.case_state)}${r.proactively_detected ? " · detected before you contacted us" : ""}</div>` : ""}</div>`;
+  chatHistory.push({role: "user", content: q}, {role: "assistant", content: r.reply});
+  const engine = r.engine === "llm" ? `AI reply${r.model ? " · " + r.model : ""}` : "standard reply";
+  chat.innerHTML += `<div class="msg bot">${esc(r.reply)}<div class="muted">${esc(engine)}${r.fallback_used ? " · AI unavailable, standard reply used" : ""}${r.case_id ? ` · case ${esc(r.case_id)} · ${esc(r.case_state)}` : ""}${r.proactively_detected ? " · detected before you contacted us" : ""}</div></div>`;
   chat.scrollTop = chat.scrollHeight; await refresh();
   } finally { sending = false; }
 }
@@ -185,6 +188,7 @@ async function resetDemo() {
   document.getElementById("detail").innerHTML = "";
   document.getElementById("incidents").innerHTML = "";
   document.getElementById("chat").innerHTML = "";
+  chatHistory = [];
   try {
     await post("/demo/reset");
     log("Demo data reset.");
