@@ -28,8 +28,16 @@ Events → validate & dedupe → reconciliation rules → verify with provider �
 - **Verify → idempotency key → act → verify** on every action
 - **Configurable per company:** grace periods, allowed actions, approval gates, escalation limits
 
-## Slide 6 — Demo results (scripted scenarios, 13/13 tests passing)
-Silent failure caught and resolved · retry-then-success creates no false alarm · replayed webhook ignored · duplicate charge detected · high-value case escalated · provider outage handled without guessing · customer query answered with the existing case
+## Slide 6 — Measured results (210 scripted cases, real pipeline, mocked provider)
+- **120 / 120** silent failures and double charges detected
+- **0 / 90** false alarms on healthy flows, including retry-then-success and late orders
+- **0** duplicate refunds, even with **390** replayed webhooks and a second approval click on every case
+- **30 / 30** refunds correctly skipped when the order appeared just before approval
+- **60 / 60** customer chats answered with the case we had already found
+- **20 / 20** cases parked safely during a payment-provider outage, all recovered
+- 27 backend + 5 frontend tests, all running on every push
+
+*Scripted cases, not production accuracy.*
 
 ## Slide 7 — Honest scope
 Mocked: payment provider, refunds, shop events. Rules engine by default; LLM optional. Not measured: production accuracy, cost savings, customer satisfaction.

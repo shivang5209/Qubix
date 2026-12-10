@@ -38,12 +38,24 @@ pip install -r requirements.txt
 uvicorn backend.app.main:app --reload
 ```
 
-- Console: **http://localhost:8000**
-- API docs (Swagger): **http://localhost:8000/docs**
-- Demo key: `X-API-Key: demo-key-123` (test-only)
+Then open:
 
-Run tests: `python -m pytest -q` → **13 passed**
-Terminal demo (server must be running): `python scripts/demo_cli.py`
+| What | URL |
+|---|---|
+| **Qubix app (branded frontend)** | **http://localhost:8000/prototype/** (keep the trailing slash) |
+| Incident console (operator view) | http://localhost:8000 |
+| API docs (Swagger) | http://localhost:8000/docs |
+
+Demo key: `X-API-Key: demo-key-123` (test-only). The frontend can also run on its own Node server: see [frontend/README.md](frontend/README.md).
+
+| Check | Command | Result |
+|---|---|---|
+| Backend tests | `python -m pytest -q` | **27 passed** |
+| Frontend tests | `node --test tests/frontend.test.cjs tests/prototype.test.cjs` | **5 passed** |
+| Scripted evaluation | `python scripts/evaluate.py` | see [results](docs/10_EVALUATION_RESULTS.md) |
+| Terminal demo | `python scripts/demo_cli.py` (server running) | full story in the terminal |
+
+All of these run automatically on every push (GitHub Actions: *MVP checks*).
 
 Optional: `export ANTHROPIC_API_KEY=...` (and `pip install anthropic`) to let an LLM write the explanations. Without it, a deterministic rules engine is used.
 
@@ -98,16 +110,23 @@ flowchart LR
 - **Fail safe:** if the payment provider can't be reached, the case is `verification_pending`, never assumed paid or unpaid.
 - **No auto code changes:** the agent may recommend preventive fixes, but never edits production code.
 
-## Evaluation (proposed, not yet measured)
+## Measured results (scripted evaluation)
 
-We have **not** measured production accuracy, cost reduction or customer satisfaction, and make no such claims. Metrics to track on scripted cases:
+210 synthetic cases with known expected outcomes, run through the real API by [`scripts/evaluate.py`](scripts/evaluate.py). Full report: [10 Evaluation results](docs/10_EVALUATION_RESULTS.md).
 
-- Silent-failure detection rate
-- False positives after successful retries
-- Detection latency (event → incident) and time to a recommendation
-- Duplicate event / action prevention
-- Share of recommendations grounded in retrieved policy
-- Human-escalation accuracy for uncertain or unsafe cases
+| Metric | Result |
+|---|---|
+| Silent failures and double charges detected | **120 / 120** |
+| False alarms on healthy flows (normal, retry-then-success, late order) | **0 / 90** |
+| Correct routing (needs approval vs. escalate to human) | **100%** |
+| Replayed webhooks ignored | **390 / 390** |
+| Duplicate refunds | **0** |
+| Order appeared before approval → refund correctly skipped | **30 / 30** |
+| Customer chat linked to the case we had already found | **60 / 60** |
+| Payment provider down → parked, not guessed / recovered | **20 / 20** / **20 / 20** |
+| Event ingestion, p50 | ~2–3 ms (in-process) |
+
+**Scope:** scripted cases, mocked payment provider, one process. These show the logic behaves as designed. We make **no** claims about production accuracy, cost reduction or customer satisfaction.
 
 ## Open decisions
 
@@ -137,9 +156,13 @@ backend/
     mock_scenarios.py  MOCK shop event generator
     static/index.html  Incident console
   knowledge/           Sample refund policy + FAQ
-docs/                  Research, architecture, API, state machine, tests, demo, pitch, roadmap
+frontend/              Branded Qubix app (also served by FastAPI at /prototype/)
+landing-preview/       Archived standalone landing-page drafts (not used by the MVP)
+docs/                  Research, architecture, API, state machine, tests, demo, pitch, evaluation, Q&A
 scripts/demo_cli.py    Terminal demo
-tests/test_flows.py    End-to-end scenario tests
+scripts/evaluate.py    Scripted evaluation → docs/10_EVALUATION_RESULTS.md
+tests/                 Backend scenario tests + frontend and browser checks
+.github/workflows/     CI: tests + evaluation on every push
 ```
 
 ## Documentation
@@ -154,6 +177,10 @@ tests/test_flows.py    End-to-end scenario tests
 | [05 Demo script](docs/05_DEMO_SCRIPT.md) | Click-by-click demo with talking points |
 | [06 Pitch text](docs/06_PITCH_PPT_TEXT.md) | Slide-ready problem / solution / innovation |
 | [07 Assumptions & roadmap](docs/07_ASSUMPTIONS_AND_ROADMAP.md) | What is mocked, what is unverified, what is next |
+| [08 Implementation status](docs/08_LOCAL_IMPLEMENTATION_STATUS.md) | What the latest implementation pass changed |
+| [09 MVP fixes](docs/09_MVP_FIXES.md) | Fixes made after the first build |
+| [10 Evaluation results](docs/10_EVALUATION_RESULTS.md) | Measured results on 210 scripted cases |
+| [11 Judge Q&A](docs/11_JUDGE_QA.md) | Likely questions with short answers |
 
 ## Team Qubix
 
