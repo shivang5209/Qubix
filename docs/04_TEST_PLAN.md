@@ -18,7 +18,7 @@ Run: `python -m pytest -q` from the repo root. Tests use a temporary SQLite DB, 
 | 12 | Customer asks after proactive detection | Reply links to existing case | `test_customer_query_finds_proactive_case` |
 | 13 | Customer reports something not in telemetry | New case, escalated | `test_customer_query_without_signal_opens_case` |
 
-**Status (10 Dec 2026):** the 13 scenarios above, plus validation, unsupported-action and human-handoff regressions added later: **27 / 27 backend tests passing**, **5 / 5 frontend tests passing**, browser check in CI.
+**Status (10 Dec 2026):** the 13 scenarios above, plus validation, unsupported-action and human-handoff regressions added later: **42 / 42 backend tests passing** (incl. 12 for the optional AI mode, using a fake provider), **5 / 5 frontend tests passing**, browser check in CI.
 
 **Scripted evaluation:** `python scripts/evaluate.py` runs 210 cases with known outcomes through the real API. Results: [10_EVALUATION_RESULTS.md](10_EVALUATION_RESULTS.md).
 

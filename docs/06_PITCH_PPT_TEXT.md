@@ -35,7 +35,7 @@ Events → validate & dedupe → reconciliation rules → verify with provider �
 - **30 / 30** refunds correctly skipped when the order appeared just before approval
 - **60 / 60** customer chats answered with the case we had already found
 - **20 / 20** cases parked safely during a payment-provider outage, all recovered
-- 27 backend + 5 frontend tests, all running on every push
+- 42 backend + 5 frontend tests, all running on every push
 
 *Scripted cases, not production accuracy.*
 

@@ -50,14 +50,28 @@ Demo key: `X-API-Key: demo-key-123` (test-only). The frontend can also run on it
 
 | Check | Command | Result |
 |---|---|---|
-| Backend tests | `python -m pytest -q` | **27 passed** |
+| Backend tests | `python -m pytest -q` | **42 passed** |
 | Frontend tests | `node --test tests/frontend.test.cjs tests/prototype.test.cjs` | **5 passed** |
 | Scripted evaluation | `python scripts/evaluate.py` | see [results](docs/10_EVALUATION_RESULTS.md) |
 | Terminal demo | `python scripts/demo_cli.py` (server running) | full story in the terminal |
 
 All of these run automatically on every push (GitHub Actions: *MVP checks*).
 
-Optional: `export ANTHROPIC_API_KEY=...` (and `pip install anthropic`) to let an LLM write the explanations. Without it, a deterministic rules engine is used.
+### Optional: turn on AI replies (Ollama, or any OpenAI-compatible provider)
+
+The app works fully without AI. With a key, the chatbot writes conversational replies and the agent writes incident explanations.
+
+```powershell
+copy .env.example .env          # macOS/Linux: cp .env.example .env
+# open .env and paste your key:  OLLAMA_API_KEY=...
+python scripts/check_llm.py --models   # confirms the key works and lists usable models
+# optional: pick a model in .env:      SA02_LLM_MODEL=<one from the list>
+uvicorn backend.app.main:app --reload  # restart; the app header shows "AI on"
+```
+
+Also supported: local Ollama (no key), any OpenAI-compatible API, Anthropic. See [.env.example](.env.example).
+
+**How the AI is kept safe:** rules still decide what happens to a case; the AI only writes the words, using the customer's real case facts and the FAQ. A grounding check rejects any reply that mentions a refund ID, reference or amount not in the facts. If the AI is slow, down or fails the check, the standard reply is used and labelled as such. The key stays on the server and is never sent to the browser.
 
 ## How it works
 
@@ -148,6 +162,7 @@ backend/
     ingest.py          Idempotent, order-aware ingestion
     detection.py       Reconciliation rules + incident pipeline
     agent.py           Explanation + recommendation (rules / optional LLM)
+    llm.py             Optional AI client: Ollama, OpenAI-compatible, Anthropic
     policy.py          Per-company policy gate
     actions.py         Approve / escalate, verify-before-act, mock refund
     support.py         Customer query path (chatbot)
@@ -181,6 +196,7 @@ tests/                 Backend scenario tests + frontend and browser checks
 | [09 MVP fixes](docs/09_MVP_FIXES.md) | Fixes made after the first build |
 | [10 Evaluation results](docs/10_EVALUATION_RESULTS.md) | Measured results on 210 scripted cases |
 | [11 Judge Q&A](docs/11_JUDGE_QA.md) | Likely questions with short answers |
+| [12 System test report](docs/12_SYSTEM_TEST_REPORT.md) | Real browser test: issues found and fixed |
 
 ## Team Qubix
 
